@@ -1,8 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
 const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]}};
-let current=models.scan,parts=current.parts;
-let yaw=.105,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
+let current=models.gnm,parts=current.parts;
+let yaw=0,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
 function shader(kind,src){
  const sh=gl.createShader(kind); gl.shaderSource(sh,'#version 300 es\n'+src);gl.compileShader(sh);
  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh);
@@ -13,9 +13,13 @@ function setup(){
  layout(location=0) in vec3 p;
  layout(location=1) in vec3 n;
  layout(location=2) in vec2 uv;
+ layout(location=3) in vec3 rest;
  uniform vec4 camera;
+ uniform vec3 eyeL,eyeR;
+ out vec3 eye;
+ out float depthInMouth;
  uniform vec2 frame;
- out vec2 tex;
+ centroid out vec2 tex;
  out vec3 normal;
  out vec3 position;
  vec3 turn(vec3 a){
@@ -25,6 +29,9 @@ function setup(){
  }
  void main(){
  normal=turn(n);tex=uv;
+ // Bind-space coordinates follow the eye through both joint rotations.
+ eye=(rest-(rest.x>0.?eyeL:eyeR))/.0054;
+ depthInMouth=smoothstep(.080,.121,rest.z);
  vec3 pos=turn(p-vec3(0.,.023,0.))+vec3(0.,.023+camera.w,0.);
  position=pos;
  float depth=.71-pos.z;
@@ -35,7 +42,10 @@ function setup(){
  uniform sampler2D img;
  uniform int mode;
  uniform vec4 mat;
- in vec2 tex;
+ uniform int surface;
+ in vec3 eye;
+ in float depthInMouth;
+ centroid in vec2 tex;
  in vec3 normal,position;
  out vec4 frag;
  void main(){
@@ -49,11 +59,30 @@ function setup(){
  float gloss=pow(max(dot(N,H),0.),mix(120.,16.,mat.a));
  vec3 base=pow(C,vec3(2.2))*mat.rgb;
  vec3 col=base*(.58+.44*key+.17*fill+.10*N.y)+vec3(.95,.9,.82)*(.059*rim+.013*fres)+(.012*gloss*(1.-mat.a));
+ // The fitted mesh ships with flat-colour eyes and mouth interiors.
+ if(surface==1){
+   float radius=length(eye.xy);
+   float angle=atan(eye.y,eye.x);
+   float fibres=.5+.24*sin(49.*angle+2.*radius)+.13*sin(81.*angle-radius);
+   vec3 iris=mix(vec3(.029,.014,.009),vec3(.135,.076,.035),fibres);
+   iris*=1.-.78*smoothstep(.80,1.08,radius);
+   iris=mix(vec3(.006,.004,.004),iris,smoothstep(.43,.50,radius));
+   vec3 sclera=vec3(.59,.51,.46)*(.48+.42*key);
+   col=mix(iris,sclera,smoothstep(1.02,1.13,radius));
+   // Falloff under the upper lid and into the inner and outer corners.
+   col*=mix(.96,.38,smoothstep(-.36,.74,eye.y))*(1.-.62*smoothstep(1.2,2.4,radius));
+   vec2 catchlight=eye.xy-vec2(-.34,.31);
+   col+=vec3(.55,.53,.49)*(1.-smoothstep(.055,.175,length(catchlight)));
+ }else if(surface>=2){
+   float cavity=mix(.035,.56,depthInMouth*depthInMouth);
+   col*=cavity*(surface==2?.82:.35);
+   if(surface==3)col*=vec3(1.,.51,.49);
+ }
  if(mode==1){
- col=vec3(.68,.61,.52)*(.25+.62*key+.22*fill+.17*N.y)+.13*rim+.055*gloss;
+ col=vec3(.71,.66,.58)*(.21+.65*key+.18*fill+.16*N.y)+.19*rim+.07*gloss;
  }else if(mode==2){
- col=vec3(.035,.055,.05)*(.32+.52*key+.11*fill);
- }else if(mode==3){col=vec3(.44,.54,.5)*(.6+.46*key+.24*fill);
+ col=vec3(.48,.63,.57)*(.43+.52*key+.12*fill);
+ }else if(mode==3){col=vec3(.016,.03,.029)*(.55+.6*key+.28*fill);
  }
  frag=vec4(pow(max(col,vec3(0.)),vec3(1./2.2)),1.);
  }`);
@@ -109,6 +138,19 @@ async function parse(bytes,target){
     rig.duration=Math.max(...rig.channels.map(c=>c.times[c.times.length-1]));
     rig.fps=(doc.extras&&doc.extras.fps)||rig.channels[0].times.length/rig.duration;
    }
+   // Smooth normals across duplicate vertices created by the UV unwrap.
+   rig.seams=[];
+   const seen=new Map();
+   for(let i=0;i<base.length;i+=3){
+    const key=base[i]+','+base[i+1]+','+base[i+2];
+    if(seen.has(key))rig.seams.push([seen.get(key),i]);
+    else seen.set(key,i);
+   }
+   rig.eyeNodes=['left_eye','right_eye'].map(name=>doc.nodes.findIndex(n=>n.name===name));
+   rig.centres=rig.eyeNodes.map(node=>{
+    const j=rig.nodes.indexOf(node)*16;
+    return [-rig.ibm[j+12],-rig.ibm[j+13],-rig.ibm[j+14]];
+   });
    target.rigs.push(rig);
   }
   for(const p of mesh.primitives){
@@ -120,8 +162,15 @@ async function parse(bytes,target){
     if(rig&&i<2)gl.bindBuffer(gl.ARRAY_BUFFER,i?rig.nrmBuf:rig.posBuf);
     else{if(!cache.has(id))cache.set(id,buffer(gl.ARRAY_BUFFER,read(id)));gl.bindBuffer(gl.ARRAY_BUFFER,cache.get(id))}
     gl.vertexAttribPointer(i,i===2?2:3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(i)});
-   buffer(gl.ELEMENT_ARRAY_BUFFER,read(p.indices));
-   target.parts.push({vao,idx,tex:mat.baseColorTexture?textures[mat.baseColorTexture.index]:white,values:[...(mat.baseColorFactor||[1,1,1,1]).slice(0,3),mat.roughnessFactor??1]});
+   if(rig){
+    if(!cache.has(a.POSITION))cache.set(a.POSITION,buffer(gl.ARRAY_BUFFER,rig.base));
+    gl.bindBuffer(gl.ARRAY_BUFFER,cache.get(a.POSITION));
+    gl.vertexAttribPointer(3,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(3);
+   }
+   const name=doc.materials[p.material].name;
+   const surface=['Pupils','Irises','Eyes'].includes(name)?1:name==='Teeth'?2:['Tongue','Gums','Mouth'].includes(name)?3:0;
+   const indices=read(p.indices),triangles=buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+   target.parts.push({vao,idx,indices,triangles,surface,tex:mat.baseColorTexture?textures[mat.baseColorTexture.index]:white,values:[...(mat.baseColorFactor||[1,1,1,1]).slice(0,3),mat.roughnessFactor??1]});
   }
  });
  target.ready=true;
@@ -139,12 +188,21 @@ function sample(c,time){
  if(n===4){const l=Math.hypot(...o);for(let m=0;m<4;m++)o[m]/=l}
  return o;
 }
+function product([x,y,z,w],[a,b,c,d]){
+ return [w*a+x*d+y*c-z*b,w*b+y*d+z*a-x*c,w*c+z*d+x*b,w*d-x*a-y*b-z*c];
+}
 function pose(rig,time,neutral=false){
  const local=rig.local.map(l=>({t:l.t,r:l.r}));
  rig.weights.fill(0);
  if(!neutral)for(const c of rig.channels||[]){
   const v=sample(c,time);
   if(c.path==='weights')rig.weights.set(v);else if(c.path==='rotation')local[c.node]={...local[c.node],r:v};
+ }
+ // OpenXR gaze shapes move the lids only. Rotate the eyeball joints too.
+ if(rig.gaze){
+  const [x,y]=rig.gaze;
+  const gaze=product([0,Math.sin(x),0,Math.cos(x)],[Math.sin(y),0,0,Math.cos(y)]);
+  for(const node of rig.eyeNodes)if(node>=0)local[node].r=product(local[node].r,gaze);
  }
  const {base,pos,nrm}=rig;pos.set(base);
  rig.targets.forEach((t,k)=>{const w=rig.weights[k]+rig.extra[k];if(w>1e-4)for(let i=0;i<pos.length;i++)pos[i]+=w*t[i]});
@@ -166,28 +224,48 @@ function pose(rig,time,neutral=false){
   const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
   for(const p of[a,b,c]){nrm[p]+=nx;nrm[p+1]+=ny;nrm[p+2]+=nz}
  }
+ for(const [a,b] of rig.seams)for(let k=0;k<3;k++)nrm[a+k]+=nrm[b+k];
+ for(const [a,b] of rig.seams)for(let k=0;k<3;k++)nrm[b+k]=nrm[a+k];
  gl.bindBuffer(gl.ARRAY_BUFFER,rig.posBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,pos);
  gl.bindBuffer(gl.ARRAY_BUFFER,rig.nrmBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,nrm);
 }
-function frameLabel(){
- const rig=current.rigs[0];if(!rig||!rig.duration)return;
- if(neutralView()){$('#frame').textContent='NEUTRAL';return}
- $('#frame').textContent=String(Math.floor(clock*rig.fps)%Math.round(rig.duration*rig.fps+1)+1).padStart(2,'0')+' / '+Math.round(rig.duration*rig.fps+1);
+// A triangle index stream cannot be drawn as independent pairs of lines.
+// Expand the three edges lazily, once per primitive, on the first Mesh view.
+function drawEdges(part){
+ if(!part.edges){
+  const I=part.indices,edges=new I.constructor(I.length*2);
+  for(let i=0;i<I.length;i+=3){
+   edges[2*i]=I[i];edges[2*i+1]=I[i+1];edges[2*i+2]=I[i+1];
+   edges[2*i+3]=I[i+2];edges[2*i+4]=I[i+2];edges[2*i+5]=I[i];
+  }
+  part.edges=gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,part.edges);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,edges,gl.STATIC_DRAW);
+ }else gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,part.edges);
+ gl.drawElements(gl.LINES,part.idx.count*2,part.idx.componentType,0);
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,part.triangles);
 }
-function draw(){
- if(!parts.length)return;
- const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,2.5,2600/Math.max(w,h));
+function draw(exportSize=0){
+ if(!current.ready||!parts.length)return;
+ const w=exportSize||canvas.clientWidth,h=exportSize||canvas.clientHeight;
+ if(!w||!h)return;
+ const dpr=exportSize?1:Math.min(devicePixelRatio,2.5,2600/Math.max(w,h));
  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
  gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const loc=n=>gl.getUniformLocation(program,n);
- let z=Math.min(w*3.58,h<551?h*2.34:Math.min(h*2.84,(h-212)*3.56+16));
+ const rig=current.rigs[0];
+ const z=Math.min(w*(rig ? 4.38 : 3.72),h*(rig ? 3.29 : 3.37));
+ if(rig){
+  gl.uniform3fv(loc('eyeL'),rig.centres[0]);
+  gl.uniform3fv(loc('eyeR'),rig.centres[1]);
+ }
  const deg=((Math.round(yaw*180/Math.PI)%360)+360)%360;
  $('#deg').textContent=String(deg).padStart(3,'0')+'°';
  $('#dial').style.transform='rotate('+deg+'deg)';
  const ground=$('#shadow').style;
- ground.top=(h*.5+.141*z*scale)+'px';
- ground.width=(.28*z*scale)+'px';ground.opacity=clamp(1-Math.abs(pitch)*3,0,1);
- gl.uniform4f(loc('camera'),yaw,pitch,scale,offset+.018-(scale-1)*.049);
+ ground.top=(h*.5+(rig ? .143 : .138)*z*scale)+'px';
+ ground.width=((rig ? .21 : .28)*z*scale)+'px';ground.opacity=clamp(1-Math.abs(pitch)*3-Math.abs(offset)*20,0,1);
+ gl.uniform4f(loc('camera'),yaw,pitch,scale,offset+(rig ? .041 : .022)-(scale-1)*.049);
  gl.uniform2f(loc('frame'),z/w,z/h);
  if(mode===2){
  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.uniform1i(loc('mode'),3);
@@ -199,62 +277,208 @@ function draw(){
  }
  gl.uniform1i(loc('mode'),mode);
  for(const part of parts){
+ gl.uniform1i(loc('surface'),part.surface);
  gl.uniform4fv(loc('mat'),part.values);gl.bindVertexArray(part.vao);gl.bindTexture(gl.TEXTURE_2D,part.tex);
- gl.drawElements(mode===2?gl.LINES:gl.TRIANGLES,part.idx.count,part.idx.componentType,0)
+ if(mode===2)drawEdges(part);
+ else gl.drawElements(gl.TRIANGLES,part.idx.count,part.idx.componentType,0)
  }
 }
-async function fetchModel(m){
- if(m.bytes)return m.bytes;
- const embedded=m===models.scan&&$('#model');
- if(embedded){const src=atob(embedded.textContent.trim());const a=new Uint8Array(src.length);for(let i=0;i<a.length;i++)a[i]=src.charCodeAt(i);m.bytes=a.buffer}
- else{const r=await fetch(m.file);if(!r.ok)throw Error('Model missing');m.bytes=await r.arrayBuffer()}
- m.url=URL.createObjectURL(new Blob([m.bytes],{type:'model/gltf-binary'}));
- return m.bytes;
-}
-async function show(name){
- const m=models[name];
- document.body.dataset.model=name;
- modelButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===name));
- if(!m.ready){$('#info').textContent='Loading model…';document.body.classList.remove('ready');await parse(await fetchModel(m),m)}
- current=m;parts=m.parts;
- const dl=$('#download');dl.href=m.url;dl.download=m.file;
- if(m.rigs.length){clock=0;pose(m.rigs[0],0);frameLabel();perform(true)}else{perform(false);if(panelOpen)openPanel(false)}
- document.body.classList.add('ready');draw();
-}
-async function load(){
- if(!gl)throw Error('WebGL 2 is unavailable');
- setup();await show(location.hash==='#gnm'?'gnm':'scan');
-}
-let last=0,frame=0;
 const pointers=new Map(),clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
 const modelButtons=[...document.querySelectorAll('#models button')];
+const looks=[...document.querySelectorAll('#looks button')];
+const seek=$('#seek'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let last=0,frame=0,speed=1,direction=1,neutral=false,selection=0;
 function hideHint(){$('#hint').style.opacity=0}
+function frameLabel(){
+ const rig=current.rigs[0];
+ const index=clamp(Math.round(clock*rig.fps)+1,1,+seek.max);
+ seek.value=index;
+ seek.style.setProperty('--progress',100*(index-1)/(seek.max-1)+'%');
+ const label=neutral?(rig.extra.some(v=>v>0)?'Pose':'Neutral'):String(index).padStart(2,'0')+' / '+seek.max;
+ seek.setAttribute('aria-valuetext',label);
+ $('#frame').textContent=label;
+}
+function updatePose(){
+ const rig=current.rigs[0];
+ if(!rig)return;
+ pose(rig,clock,neutral);
+ frameLabel();
+}
 function tick(time){
- const dt=Math.min(time-last,60);last=time;
+ const dt=clamp(time-last,0,120);last=time;
  if(spinning)yaw+=dt*.00035;
  const rig=current.rigs[0];
- if(performing&&rig){clock=(clock+dt/1000)%(rig.duration+1/rig.fps);pose(rig,Math.min(clock,rig.duration));frameLabel()}
- draw();frame=(spinning||performing)?requestAnimationFrame(tick):0;
+ if(performing&&rig){
+  // Reverse at the ends. The last captured head turn doesn't match frame one.
+  clock+=direction*speed*dt/1000;
+  if(clock>=rig.duration||clock<=0){
+   clock=clamp(clock,0,rig.duration);
+   direction=clock===0?1:-1;
+  }
+  updatePose();
+ }
+ draw();
+ frame=spinning||performing?requestAnimationFrame(tick):0;
 }
-function run(){cancelAnimationFrame(frame);if(spinning||performing){last=performance.now();frame=requestAnimationFrame(tick)}}
-function spin(on){spinning=on;$('#spin').setAttribute('aria-pressed',on);hideHint();run()}
-function perform(on){performing=on&&current.rigs.length>0;$('#perform').setAttribute('aria-pressed',performing);if(!performing&&current.rigs.length&&panelOpen)refresh();run()}
+function run(){
+ cancelAnimationFrame(frame);
+ if(spinning||performing){
+  last=performance.now();
+  frame=requestAnimationFrame(tick);
+ }
+}
+function spin(on){
+ spinning=on;
+ $('#spin').setAttribute('aria-pressed',on);
+ if(on)hideHint();
+ run();
+}
+function perform(on){
+ performing=on&&current.rigs.length>0;
+ if(performing)neutral=false;
+ const btn=$('#perform');
+ btn.setAttribute('aria-pressed',performing);
+ btn.title=performing?'Pause performance':'Play performance';
+ btn.setAttribute('aria-label',btn.title);
+ run();
+}
 function reset(){spin(false);pitch=yaw=offset=0;scale=1;draw()}
 $('#spin').onclick=()=>spin(!spinning);
-$('#perform').onclick=()=>perform(!performing);
-modelButtons.forEach(b=>b.onclick=()=>{hideHint();history.replaceState(null,'',b.dataset.model==='gnm'?'#gnm':location.pathname);show(b.dataset.model).catch(e=>{console.error(e);$('#info').textContent=e.message})});
+$('#perform').onclick=()=>{hideHint();perform(!performing)};
 $('#reset').onclick=reset;
-const looks=[...document.querySelectorAll('#looks button')];
+$('#speed').onclick=()=>{
+ speed=speed===1 ? .5 : speed===.5 ? .25 : speed===.25 ? 2 : 1;
+ $('#speed').textContent=speed+'×';
+ $('#speed').setAttribute('aria-label','Playback speed '+speed+'×');
+};
+function scrub(){
+ const rig=current.rigs[0];
+ if(!rig)return;
+ perform(false);hideHint();
+ neutral=false;
+ clock=Math.min(rig.duration,(seek.value-1)/rig.fps);
+ direction=+seek.value===+seek.max?-1:1;
+ updatePose();draw();
+}
+seek.oninput=scrub;
+seek.onpointerdown=()=>perform(false);
+seek.onchange=scrub;
+seek.onclick=()=>{if(neutral)scrub()};
 looks.forEach((btn,i)=>btn.onclick=()=>{
- mode=i;looks.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));hideHint();draw()
+ mode=i;looks.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));hideHint();draw();
 });
+
+async function fetchModel(m){
+ const embedded=m===models.scan&&$('#model');
+ if(embedded){
+  const src=atob(embedded.textContent.trim()),a=new Uint8Array(src.length);
+  for(let i=0;i<a.length;i++)a[i]=src.charCodeAt(i);
+  m.url=URL.createObjectURL(new Blob([a],{type:'model/gltf-binary'}));
+  return a.buffer;
+ }
+ const r=await fetch(m.file);
+ if(!r.ok)throw Error('Model unavailable');
+ const bytes=await r.arrayBuffer();
+ // Reuse the bytes already fetched, including if the phone goes offline.
+ m.url=URL.createObjectURL(new Blob([bytes],{type:'model/gltf-binary'}));
+ return bytes;
+}
+function showError(message,retry=true){
+ document.body.classList.remove('ready');
+ $('#photo').disabled=true;
+ $('#info span').textContent=message;
+ $('#retry').hidden=!retry;
+}
+async function show(name){
+ const id=++selection,m=models[name];
+ perform(false);spin(false);openPanel(false);
+ document.body.dataset.model=name;
+ modelButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===name));
+ const dl=$('#download');
+ dl.download=m.file;dl.href=m.url||m.file;
+ if(!gl){showError('WebGL 2 is unavailable. You can still download the model.',false);return}
+ if(!m.ready){
+  showError('Loading '+(name==='gnm'?'GNM Head':'scan')+'…',false);
+  try{
+   // Rapid model switches share one fetch and cannot replace a later selection.
+   m.pending??=fetchModel(m).then(bytes=>parse(bytes,m)).finally(()=>{m.pending=null});
+   await m.pending;
+  }catch(e){
+   if(m.url)URL.revokeObjectURL(m.url);
+   m.url=null;
+   m.parts.length=m.rigs.length=0;
+   if(id===selection)showError('Couldn’t load the portrait.');
+   return;
+  }
+ }
+ if(id!==selection)return;
+ current=m;parts=m.parts;
+ dl.href=m.url||m.file;
+ if(m.rigs.length){
+  const rig=m.rigs[0];
+  seek.max=Math.round(rig.duration*rig.fps)+1;
+  seek.style.setProperty('--ticks',seek.max-1);
+  buildSliders();
+  refresh();
+  if(!m.visited&&!reduced.matches)perform(true);
+  m.visited=true;
+ }
+ $('#photo').disabled=false;
+ document.body.classList.add('ready');
+ draw();
+}
+function selectedModel(){return location.hash==='#scan'?'scan':'gnm'}
+modelButtons.forEach(b=>b.onclick=()=>{
+ hideHint();
+ const name=b.dataset.model;
+ history.replaceState(null,'','#'+name);
+ if(document.body.dataset.model!==name||!document.body.classList.contains('ready'))show(name);
+});
+$('#retry').onclick=()=>show(selectedModel());
+window.addEventListener('hashchange',()=>show(selectedModel()));
+new ResizeObserver(()=>draw()).observe(canvas);
+canvas.addEventListener('webglcontextlost',e=>{
+ e.preventDefault();selection++;spin(false);perform(false);
+ showError('Restoring 3D view…',false);
+});
+canvas.addEventListener('webglcontextrestored',()=>{
+ for(const key of Object.keys(models)){
+  if(models[key].url)URL.revokeObjectURL(models[key].url);
+  models[key]={file:models[key].file,parts:[],rigs:[]};
+ }
+ load();
+});
+$('#photo').onclick=()=>{
+ if(!current.ready)return;
+ const name=document.body.dataset.model+'-'+looks[mode].textContent.toLowerCase()+'.png';
+ const size=Math.min(2048,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+ // Capture the current pose before the next animation frame. Keep the alpha channel.
+ try{
+  draw(size);
+  canvas.toBlob(blob=>{
+   if(!blob){showNotice('Couldn’t save the PNG.');return}
+   const link=document.createElement('a');
+   link.href=URL.createObjectURL(blob);link.download=name;
+   link.click();
+   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  });
+ }finally{draw()}
+};
+function showNotice(message){
+ const hint=$('#hint');
+ hint.textContent=message;
+ hint.style.display='block';
+ hint.style.opacity=1;
+ setTimeout(hideHint,3200);
+}
+
 function zoom(k){scale=clamp(scale*k,.68,3.35)}
 function tilt(y){pitch=clamp(pitch+y,-1.26,1.32)}
 function distance(){
  const [a,b]=pointers.values();return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
 }
 canvas.onpointerdown=e=>{
- canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);spin(false)
+ hideHint();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);spin(false)
 };
 canvas.onpointermove=e=>{
  const prev=pointers.get(e.pointerId);if(!prev)return;
@@ -273,11 +497,8 @@ canvas.ondblclick=reset;
 canvas.onwheel=e=>{e.preventDefault();hideHint();zoom(Math.exp(-e.deltaY*.0012));draw()};
 canvas.onkeydown=e=>{
  const action={ArrowRight:()=>yaw+=.14,ArrowLeft:()=>yaw-=.14,ArrowUp:()=>tilt(-.1),ArrowDown:()=>tilt(.1),'+':()=>zoom(1.1),'=':()=>zoom(1.1),'-':()=>zoom(.91),Home:reset,' ':()=>spin(!spinning)}[e.key];
- if(action){e.preventDefault();hideHint();action();draw()}
+ if(typeof action==='function'){e.preventDefault();hideHint();action();draw()}
 };
-window.addEventListener('resize',draw);
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();spin(false);perform(false)});
-canvas.addEventListener('webglcontextrestored',()=>{for(const m of Object.values(models)){m.parts.length=0;m.rigs.length=0;m.ready=false}setup();const name=current===models.gnm?'gnm':'scan';show(name)});
 // Expression sliders: friendly controls over GNM's named OpenXR shapes.
 // Two-way controls map the left half of the slider to the first set.
 const both=(n,w=1)=>({[n+'_l']:w,[n+'_r']:w});
@@ -302,34 +523,78 @@ const CONTROLS=[
  ['Mouth',{mouth_right:1},{mouth_left:1}],
  ['Jaw side',{jaw_sideways_right:1},{jaw_sideways_left:1}],
 ];
-const sliders=[];let panelOpen=false;
-function neutralView(){return panelOpen&&!performing}
+const PRESETS={
+ Grin:{Smile:.68,'Jaw open':.11,Blink:.13},
+ Wink:{Wink:1,Smile:.42,Mouth:-.16},
+ Shock:{'Brows up':.75,'Wide eyes':.36,'Jaw open':.56,Oo:.29},
+ Doubt:{'Brows down':.44,Look:.7,'Look up':.15,Mouth:.38,'Press lips':.36},
+ Kiss:{Pucker:.74,Oo:.32,Blink:.42}
+};
+const sliders=[];
 function refresh(){
  const rig=current.rigs[0];if(!rig)return;
  rig.extra.fill(0);
- for(const {input,pos,neg} of sliders){
-  const v=+input.value;
-  for(const [n,w] of Object.entries(v>=0?pos:neg)){const k=rig.names.indexOf(n);if(k>=0)rig.extra[k]+=w*Math.abs(v)}
+ const values={};
+ for(const {input,label,pos,neg} of sliders){
+  const v=values[label]=+input.value;
+  input.style.setProperty('--progress',v*100+'%');
+  input.parentElement.classList.toggle('changed',v!==0);
+  input.nextElementSibling.textContent=Math.round(100*v);
+  for(const [n,w] of Object.entries(v>=0?pos:neg)){
+   const k=rig.names.indexOf(n);
+   if(k>=0)rig.extra[k]=Math.min(1,rig.extra[k]+w*Math.abs(v));
+  }
  }
- if(!performing){pose(rig,Math.min(clock,rig.duration||0),neutralView());frameLabel();draw()}
+ rig.gaze=[values.Look*.26,-values['Look up']*.19];
+ for(const button of $('#presets').children){
+  const preset=PRESETS[button.textContent];
+  button.setAttribute('aria-pressed',sliders.every(s=>values[s.label]===(preset[s.label]||0)));
+ }
+ updatePose();draw();
+}
+function applyPreset(values){
+ perform(false);neutral=true;
+ for(const {label,input} of sliders)input.value=values[label]||0;
+ refresh();
 }
 function buildSliders(){
- const list=$('#sliders');if(sliders.length)return;
+ if(sliders.length)return;
+ for(const [name,values] of Object.entries(PRESETS)){
+  const btn=document.createElement('button');
+  btn.textContent=name;btn.onclick=()=>applyPreset(values);
+  $('#presets').append(btn);
+ }
  CONTROLS.forEach(([label,a,b],i)=>{
   const two=!!b,row=document.createElement('label'),input=document.createElement('input');
   row.className='slider'+(two?' two':'');
   input.type='range';input.min=two?-1:0;input.max=1;input.step=.01;input.value=0;input.id='x'+i;
-  row.innerHTML=`<span>${label}</span>`;row.append(input);list.append(row);
-  sliders.push({input,pos:two?b:a,neg:two?a:{}});
-  input.oninput=()=>{hideHint();if(performing)perform(false);refresh()};
+  input.setAttribute('aria-label',label);
+  const number=document.createElement('small');
+  number.setAttribute('aria-hidden','true');
+  row.append(label,input,number);$('#sliders').append(row);
+  sliders.push({label,input,pos:two?b:a,neg:two?a:{}});
+  input.oninput=()=>{perform(false);refresh()};
   input.ondblclick=()=>{input.value=0;refresh()};
  });
 }
 function openPanel(on){
- panelOpen=on&&current.rigs.length>0;$('#express').setAttribute('aria-pressed',panelOpen);$('#expr').hidden=!panelOpen;document.body.classList.toggle('expr-open',panelOpen);
- if(panelOpen){buildSliders();if(performing)perform(false)}
- refresh();
+ $('#express').setAttribute('aria-expanded',on);
+ $('#expr').hidden=!on;document.body.classList.toggle('expr-open',on);
+ if(on){
+  hideHint();spin(false);
+  if(performing){perform(false);neutral=true;refresh()}
+  $('#zero').focus({preventScroll:true});
+ }
 }
-$('#express').onclick=()=>{hideHint();openPanel(!panelOpen)};
-$('#zero').onclick=()=>{sliders.forEach(s=>s.input.value=0);refresh()};
-load().catch(e=>{console.error(e);$('#info').textContent=e.message});
+$('#express').onclick=()=>openPanel($('#expr').hidden);
+$('#close').onclick=()=>{openPanel(false);$('#express').focus()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#expr').hidden)$('#close').click()});
+$('#zero').onclick=()=>applyPreset({});
+function load(){
+ try{
+  if(gl)setup();
+  show(selectedModel());
+  setTimeout(hideHint,4800);
+ }catch(e){console.error(e);showError('Unable to start the 3D viewer.',false)}
+}
+load();
