@@ -1,7 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
-const parts=[],images=[];
-let yaw=.105,pitch=0,scale=1,mode=0,spinning=false,model,program,offset=0;
+const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]}};
+let current=models.scan,parts=current.parts;
+let yaw=.105,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
 function shader(kind,src){
  const sh=gl.createShader(kind); gl.shaderSource(sh,'#version 300 es\n'+src);gl.compileShader(sh);
  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh);
@@ -69,22 +70,100 @@ async function texture(blob){
  const ext=gl.getExtension('EXT_texture_filter_anisotropic');if(ext)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
  return t;
 }
-async function parse(bytes){
+const SIZE={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16},TYPED={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
+async function parse(bytes,target){
  const len=new DataView(bytes).getUint32(12,true),start=len+28;
  const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len)));
- function data(i){const b=doc.bufferViews[i];return new Uint8Array(bytes,start+b.byteOffset,b.byteLength)}
- const textures=await Promise.all(doc.images.map(i=>texture(new Blob([data(i.bufferView)],{type:i.mimeType}))));
- const white=await texture();
- function buffer(type,data){gl.bindBuffer(type,gl.createBuffer());gl.bufferData(type,data,gl.STATIC_DRAW)}
- for(const mesh of doc.meshes){
- const p=mesh.primitives[0],a=p.attributes,idx=doc.accessors[p.indices],m=doc.materials[p.material].pbrMetallicRoughness;
- const vao=gl.createVertexArray();gl.bindVertexArray(vao);
- [a.POSITION,a.NORMAL,a.TEXCOORD_0].forEach((id,i)=>{
- if(id===undefined)return;buffer(gl.ARRAY_BUFFER,data(doc.accessors[id].bufferView));
- gl.vertexAttribPointer(i,i===2?2:3,gl.FLOAT,false,0,0); gl.enableVertexAttribArray(i)});
- buffer(gl.ELEMENT_ARRAY_BUFFER,data(idx.bufferView));
- parts.push({vao,idx,tex:m.baseColorTexture?textures[m.baseColorTexture.index]:white,values:[...m.baseColorFactor.slice(0,3),m.roughnessFactor]});
+ function data(i){const b=doc.bufferViews[i];return new Uint8Array(bytes,start+(b.byteOffset||0),b.byteLength)}
+ function read(id){
+  const a=doc.accessors[id],v=doc.bufferViews[a.bufferView],T=TYPED[a.componentType];
+  const o=start+(v.byteOffset||0)+(a.byteOffset||0);return new T(bytes.slice(o,o+a.count*SIZE[a.type]*T.BYTES_PER_ELEMENT))
  }
+ const textures=await Promise.all((doc.images||[]).map(i=>texture(new Blob([data(i.bufferView)],{type:i.mimeType}))));
+ const white=await texture(),cache=new Map();
+ function buffer(type,src,usage=gl.STATIC_DRAW){const b=gl.createBuffer();gl.bindBuffer(type,b);gl.bufferData(type,src,usage);return b}
+ const owner=new Map((doc.nodes||[]).map(n=>[n.mesh,n]));
+ doc.meshes.forEach((mesh,mi)=>{
+  const node=owner.get(mi)||{},a0=mesh.primitives[0].attributes,targets=mesh.primitives[0].targets||[];
+  let rig=null;
+  if(targets.length||node.skin!==undefined){
+   const base=read(a0.POSITION),pos=new Float32Array(base),nrm=new Float32Array(read(a0.NORMAL));
+   rig={base,pos,nrm,targets:targets.map(t=>read(t.POSITION)),weights:new Float32Array(mesh.weights||targets.map(()=>0)),
+    indices:mesh.primitives.map(p=>read(p.indices)),posBuf:buffer(gl.ARRAY_BUFFER,pos,gl.DYNAMIC_DRAW),nrmBuf:buffer(gl.ARRAY_BUFFER,nrm,gl.DYNAMIC_DRAW)};
+   if(node.skin!==undefined){
+    const sk=doc.skins[node.skin];
+    rig.joints=read(a0.JOINTS_0);rig.jw=read(a0.WEIGHTS_0);rig.ibm=read(sk.inverseBindMatrices);
+    rig.nodes=sk.joints;rig.local=doc.nodes.map(n=>({t:n.translation||[0,0,0],r:n.rotation||[0,0,0,1]}));
+    rig.parent=doc.nodes.map(()=>-1);doc.nodes.forEach((n,i)=>(n.children||[]).forEach(c=>rig.parent[c]=i));
+   }
+   const anim=(doc.animations||[])[0];
+   if(anim){
+    rig.channels=anim.channels.map(c=>{const sm=anim.samplers[c.sampler];return{node:c.target.node,path:c.target.path,times:read(sm.input),values:read(sm.output)}});
+    rig.duration=Math.max(...rig.channels.map(c=>c.times[c.times.length-1]));
+    rig.fps=(doc.extras&&doc.extras.fps)||rig.channels[0].times.length/rig.duration;
+   }
+   target.rigs.push(rig);
+  }
+  for(const p of mesh.primitives){
+   if(doc.materials[p.material].alphaMode==='BLEND')continue; // e.g. GNM's clear cornea shell; this viewer draws opaque surfaces only
+   const a=p.attributes,idx=doc.accessors[p.indices],mat=doc.materials[p.material].pbrMetallicRoughness;
+   const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+   [a.POSITION,a.NORMAL,a.TEXCOORD_0].forEach((id,i)=>{
+    if(id===undefined)return;
+    if(rig&&i<2)gl.bindBuffer(gl.ARRAY_BUFFER,i?rig.nrmBuf:rig.posBuf);
+    else{if(!cache.has(id))cache.set(id,buffer(gl.ARRAY_BUFFER,read(id)));gl.bindBuffer(gl.ARRAY_BUFFER,cache.get(id))}
+    gl.vertexAttribPointer(i,i===2?2:3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(i)});
+   buffer(gl.ELEMENT_ARRAY_BUFFER,read(p.indices));
+   target.parts.push({vao,idx,tex:mat.baseColorTexture?textures[mat.baseColorTexture.index]:white,values:[...(mat.baseColorFactor||[1,1,1,1]).slice(0,3),mat.roughnessFactor??1]});
+  }
+ });
+ target.ready=true;
+}
+// Column-major 4x4 helpers for the GNM rig.
+function mul(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o}
+function trs(t,q){const[x,y,z,w]=q;return new Float32Array([1-2*(y*y+z*z),2*(x*y+z*w),2*(x*z-y*w),0,2*(x*y-z*w),1-2*(x*x+z*z),2*(y*z+x*w),0,2*(x*z+y*w),2*(y*z-x*w),1-2*(x*x+y*y),0,t[0],t[1],t[2],1])}
+function sample(c,time){
+ const T=c.times,n=c.values.length/T.length;let i=0;
+ while(i<T.length-2&&T[i+1]<=time)i++;
+ const k=T.length>1?Math.min(1,Math.max(0,(time-T[i])/(T[i+1]-T[i]))):0,o=new Float32Array(n);
+ const j=Math.min(i+1,T.length-1);let sgn=1;
+ if(n===4){let d=0;for(let m=0;m<4;m++)d+=c.values[i*4+m]*c.values[j*4+m];if(d<0)sgn=-1}
+ for(let m=0;m<n;m++)o[m]=c.values[i*n+m]*(1-k)+sgn*c.values[j*n+m]*k;
+ if(n===4){const l=Math.hypot(...o);for(let m=0;m<4;m++)o[m]/=l}
+ return o;
+}
+function pose(rig,time){
+ const local=rig.local.map(l=>({t:l.t,r:l.r}));
+ for(const c of rig.channels||[]){
+  const v=sample(c,time);
+  if(c.path==='weights')rig.weights.set(v);else if(c.path==='rotation')local[c.node]={...local[c.node],r:v};
+ }
+ const {base,pos,nrm}=rig;pos.set(base);
+ rig.targets.forEach((t,k)=>{const w=rig.weights[k];if(w>1e-4)for(let i=0;i<pos.length;i++)pos[i]+=w*t[i]});
+ if(rig.joints){
+  const world=[];const get=n=>world[n]||(world[n]=rig.parent[n]<0?trs(local[n].t,local[n].r):mul(get(rig.parent[n]),trs(local[n].t,local[n].r)));
+  const skin=rig.nodes.map((n,j)=>mul(get(n),rig.ibm.subarray(j*16,j*16+16)));
+  const J=rig.joints,W=rig.jw,m=new Float32Array(12);
+  for(let v=0;v<pos.length/3;v++){
+   m.fill(0);
+   for(let k=0;k<4;k++){const w=W[v*4+k];if(!w)continue;const s=skin[J[v*4+k]];for(let e=0;e<12;e++)m[e]+=w*s[e+(e/3|0)]}
+   const x=pos[v*3],y=pos[v*3+1],z=pos[v*3+2];
+   pos[v*3]=m[0]*x+m[3]*y+m[6]*z+m[9];pos[v*3+1]=m[1]*x+m[4]*y+m[7]*z+m[10];pos[v*3+2]=m[2]*x+m[5]*y+m[8]*z+m[11];
+  }
+ }
+ nrm.fill(0);
+ for(const ix of rig.indices)for(let f=0;f<ix.length;f+=3){
+  const a=ix[f]*3,b=ix[f+1]*3,c=ix[f+2]*3;
+  const ux=pos[b]-pos[a],uy=pos[b+1]-pos[a+1],uz=pos[b+2]-pos[a+2],vx=pos[c]-pos[a],vy=pos[c+1]-pos[a+1],vz=pos[c+2]-pos[a+2];
+  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  for(const p of[a,b,c]){nrm[p]+=nx;nrm[p+1]+=ny;nrm[p+2]+=nz}
+ }
+ gl.bindBuffer(gl.ARRAY_BUFFER,rig.posBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,pos);
+ gl.bindBuffer(gl.ARRAY_BUFFER,rig.nrmBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,nrm);
+}
+function frameLabel(){
+ const rig=current.rigs[0];if(!rig||!rig.duration)return;
+ $('#frame').textContent=String(Math.floor(clock*rig.fps)%Math.round(rig.duration*rig.fps+1)+1).padStart(2,'0')+' / '+Math.round(rig.duration*rig.fps+1);
 }
 function draw(){
  if(!parts.length)return;
@@ -115,30 +194,46 @@ function draw(){
  gl.drawElements(mode===2?gl.LINES:gl.TRIANGLES,part.idx.count,part.idx.componentType,0)
  }
 }
+async function fetchModel(m){
+ if(m.bytes)return m.bytes;
+ const embedded=m===models.scan&&$('#model');
+ if(embedded){const src=atob(embedded.textContent.trim());const a=new Uint8Array(src.length);for(let i=0;i<a.length;i++)a[i]=src.charCodeAt(i);m.bytes=a.buffer}
+ else{const r=await fetch(m.file);if(!r.ok)throw Error('Model missing');m.bytes=await r.arrayBuffer()}
+ m.url=URL.createObjectURL(new Blob([m.bytes],{type:'model/gltf-binary'}));
+ return m.bytes;
+}
+async function show(name){
+ const m=models[name];
+ document.body.dataset.model=name;
+ modelButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===name));
+ if(!m.ready){$('#info').textContent='Loading model…';document.body.classList.remove('ready');await parse(await fetchModel(m),m)}
+ current=m;parts=m.parts;
+ const dl=$('#download');dl.href=m.url;dl.download=m.file;
+ if(m.rigs.length){clock=0;pose(m.rigs[0],0);frameLabel();perform(true)}else perform(false);
+ document.body.classList.add('ready');draw();
+}
 async function load(){
  if(!gl)throw Error('WebGL 2 is unavailable');
- setup();
- const embedded=$('#model');
- if(embedded){const src=atob(embedded.textContent.trim());const a=new Uint8Array(src.length);for(let i=0;i<a.length;i++)a[i]=src.charCodeAt(i);model=a.buffer}
- else{const r=await fetch('portrait.glb');if(!r.ok)throw Error('Model missing');model=await r.arrayBuffer()}
- $('#download').href=URL.createObjectURL(new Blob([model],{type:'model/gltf-binary'}));
- await parse(model);draw();document.body.classList.add('ready');
+ setup();await show(location.hash==='#gnm'?'gnm':'scan');
 }
-load().catch(e=>{console.error(e);$('#info').textContent=e.message})
 let last=0,frame=0;
 const pointers=new Map(),clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
+const modelButtons=[...document.querySelectorAll('#models button')];
 function hideHint(){$('#hint').style.opacity=0}
-function loop(time){
- if(!spinning)return;
- yaw+=Math.min(time-last,60)*.00035;last=time;draw();frame=requestAnimationFrame(loop)
+function tick(time){
+ const dt=Math.min(time-last,60);last=time;
+ if(spinning)yaw+=dt*.00035;
+ const rig=current.rigs[0];
+ if(performing&&rig){clock=(clock+dt/1000)%(rig.duration+1/rig.fps);pose(rig,Math.min(clock,rig.duration));frameLabel()}
+ draw();frame=(spinning||performing)?requestAnimationFrame(tick):0;
 }
-function spin(on){
- cancelAnimationFrame(frame);spinning=on;
- $('#spin').setAttribute('aria-pressed',on);hideHint();
- if(on){last=performance.now();frame=requestAnimationFrame(loop)}
-}
+function run(){cancelAnimationFrame(frame);if(spinning||performing){last=performance.now();frame=requestAnimationFrame(tick)}}
+function spin(on){spinning=on;$('#spin').setAttribute('aria-pressed',on);hideHint();run()}
+function perform(on){performing=on&&current.rigs.length>0;$('#perform').setAttribute('aria-pressed',performing);run()}
 function reset(){spin(false);pitch=yaw=offset=0;scale=1;draw()}
 $('#spin').onclick=()=>spin(!spinning);
+$('#perform').onclick=()=>perform(!performing);
+modelButtons.forEach(b=>b.onclick=()=>{hideHint();history.replaceState(null,'',b.dataset.model==='gnm'?'#gnm':location.pathname);show(b.dataset.model).catch(e=>{console.error(e);$('#info').textContent=e.message})});
 $('#reset').onclick=reset;
 const looks=[...document.querySelectorAll('#looks button')];
 looks.forEach((btn,i)=>btn.onclick=()=>{
@@ -172,5 +267,6 @@ canvas.onkeydown=e=>{
  if(action){e.preventDefault();hideHint();action();draw()}
 };
 window.addEventListener('resize',draw);
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();spin(false)});
-canvas.addEventListener('webglcontextrestored',()=>{parts.length=0;setup();parse(model).then(draw)});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();spin(false);perform(false)});
+canvas.addEventListener('webglcontextrestored',()=>{for(const m of Object.values(models)){m.parts.length=0;m.rigs.length=0;m.ready=false}setup();const name=current===models.gnm?'gnm':'scan';show(name)});
+load().catch(e=>{console.error(e);$('#info').textContent=e.message});
