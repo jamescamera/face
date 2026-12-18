@@ -233,7 +233,12 @@ function product([x,y,z,w],[a,b,c,d]){
 function pose(rig,time,neutral=false){
  const local=rig.local.map(l=>({t:l.t,r:l.r}));
  rig.weights.fill(0);
- if(!neutral)for(const c of rig.channels||[]){
+ if(rig.speech){
+  // Keep speech independent of the sliders and the captured performance.
+  const head=rig.nodes[rig.headJoint];
+  local[head].r=rig.speech.rotation;
+  rig.weights.set(rig.speech.weights);
+ }else if(!neutral)for(const c of rig.channels||[]){
   const v=sample(c,time);
   if(c.path==='weights')rig.weights.set(v);else if(c.path==='rotation')local[c.node]={...local[c.node],r:v};
  }
@@ -244,7 +249,7 @@ function pose(rig,time,neutral=false){
   for(const node of rig.eyeNodes)if(node>=0)local[node].r=product(local[node].r,gaze);
  }
  const {base,pos,nrm}=rig;pos.set(base);
- rig.targets.forEach((t,k)=>{const w=rig.weights[k]+rig.extra[k];if(w>1e-4)for(let i=0;i<pos.length;i++)pos[i]+=w*t[i]});
+ rig.targets.forEach((t,k)=>{const w=rig.speech?Math.min(1,rig.weights[k]+rig.extra[k]*(1-rig.speech.mask[k])):rig.weights[k]+rig.extra[k];if(w>1e-4)for(let i=0;i<pos.length;i++)pos[i]+=w*t[i]});
  if(rig.joints){
   const world=[];const get=n=>world[n]||(world[n]=rig.parent[n]<0?trs(local[n].t,local[n].r):mul(get(rig.parent[n]),trs(local[n].t,local[n].r)));
   const skin=rig.nodes.map((n,j)=>mul(get(n),rig.ibm.subarray(j*16,j*16+16)));
@@ -444,6 +449,7 @@ function showError(message,retry=true){
  $('#retry').hidden=!retry;
 }
 async function show(name){
+ window.closeVoice?.();
  const id=++selection,m=models[name];
  perform(false);spin(false);openPanel(false);
  document.body.dataset.model=name;
@@ -489,9 +495,9 @@ modelButtons.forEach(b=>b.onclick=()=>{
 });
 $('#retry').onclick=()=>show(selectedModel());
 window.addEventListener('hashchange',()=>show(selectedModel()));
-new ResizeObserver(()=>draw()).observe(canvas);
+new ResizeObserver(()=>{if(!document.body.classList.contains('encoding'))draw()}).observe(canvas);
 canvas.addEventListener('webglcontextlost',e=>{
- e.preventDefault();selection++;spin(false);perform(false);
+ e.preventDefault();window.closeVoice?.();selection++;spin(false);perform(false);
  showError('Restoring 3D view…',false);
 });
 canvas.addEventListener('webglcontextrestored',()=>{
@@ -550,6 +556,7 @@ canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointer
 canvas.ondblclick=reset;
 canvas.onwheel=e=>{e.preventDefault();hideHint();zoom(Math.exp(-e.deltaY*.0012));draw()};
 canvas.onkeydown=e=>{
+ if(e.key===' '&&!$('#voice').hidden){e.preventDefault();return}
  const action={ArrowRight:()=>yaw+=.14,ArrowLeft:()=>yaw-=.14,ArrowUp:()=>tilt(-.1),ArrowDown:()=>tilt(.1),'+':()=>zoom(1.1),'=':()=>zoom(1.1),'-':()=>zoom(.91),Home:reset,' ':()=>spin(!spinning)}[e.key];
  if(typeof action==='function'){e.preventDefault();hideHint();action();draw()}
 };

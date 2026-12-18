@@ -16,6 +16,17 @@ The viewer opens the animated **GNM Head**. Use [#scan](./#scan) for the origina
 
 The viewer uses WebGL 2 and has no external dependencies. To run it locally, serve this directory with `python3 -m http.server 8000` and open [localhost](http://localhost:8000/). For GitHub Pages, deploy the root of `main`.
 
+## Talk and export
+
+Open **GNM Head → Talk** beside the timeline. The browser only asks for microphone access when you tap **Live** or **Record**. Use HTTPS or localhost.
+
+- **Live** moves the mouth as you speak. The microphone is not played through the speakers or saved. Tap Stop to disconnect.
+- **Record** captures up to 10 seconds. Stop early and tap **Replay** to hear your voice with the animation. A new recording replaces the previous one. The bin deletes the take. Audio stays in memory on the device until deleted, replaced or the page is unloaded.
+- **Movie** saves the clip with sound. The default is a 640 × 640 WebM with VP8 video and Opus audio. Browsers without the required WebCodecs encoders use their native recorder if available, so the file may be MP4 or WebM.
+- **GIF** saves a silent 360 × 360 loop. With no recording, both export buttons capture three seconds of the fitted performance from the current timeline position.
+
+The face uses loudness and high-frequency energy to approximate speech with jaw, lip and cheek shapes. Blinks and head motion are generated locally. There is no transcription or phoneme recognition. Select an expression before opening Talk to keep its brows and smile. Closing Talk restores the previous pose and playback. Closing the panel, switching model or hiding the page stops microphone access. Movie and GIF exports capture the portrait without the on-screen controls. Voice clips are separate from the GLB download.
+
 ## GNM Head fit
 
 The same video was fitted with Google's [GNM Head](https://github.com/google/gnm) parametric model (Apache-2.0). GNM Prediction found dense landmarks on each frame and estimated an initial head. Its optimizer then solved one shared identity plus a per-frame expression and pose across the clip. The fit covers the face, eyes, teeth, tongue and neck. The skin is textured by projecting 18 clean frames of the video back onto the fitted mesh: front views plus both sides, leaving out frames where a hand covers the face or the mouth is wide open. Each texel takes its colour mostly from the frame that saw it most directly, and only where it was visible. About 64% of the skin was seen. The rest, mainly the back of the head and under the jaw, is filled by spreading the nearest seen colours across the mesh surface. The original GNM texture includes painted hair, eyebrows and a moustache. Photo mode adds a separate 3D hairstyle over the scalp. In Photo mode the viewer shades the iris, sclera and mouth interior procedurally. The gaze sliders rotate the eye joints alongside the eyelid shapes. The colour and reflections are artistic approximations.

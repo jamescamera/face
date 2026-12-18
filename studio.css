@@ -146,3 +146,48 @@ h2 {font-size:16px;letter-spacing:-.035em;margin:0 auto 0 0}
   #timeline {width:auto;padding:0 4px}
 }
 @media(prefers-reduced-motion:reduce) {* {transition:none!important}}
+
+/* Voice recorder and clip export */
+#talk {height:36px;gap:4px;background:var(--ink);color:white;padding:0 12px;font-weight:600}
+#talk svg,#erase svg {width:17px}
+#talk:hover,#voice #record:hover {background:#41433f}
+.voice-open #timeline,.voice-open #controls {display:none}
+#voice {width:min(386px,100vw - 2 * var(--edge) - 16px);padding:0 6px 5px}
+.take-head,.take-row {display:flex;align-items:center;gap:8px}
+.take-head {padding-left:4px}
+.take-head h2 {margin:0}
+#timer,#exportLabel {font:12px var(--mono);white-space:nowrap;font-variant-numeric:tabular-nums}
+#timer {min-width:5ch;text-align:right}
+#meter {flex:1;display:flex;height:28px;gap:2px;align-items:center;overflow:hidden}
+#meter i {flex:1;border-radius:2px;min-width:1px;height:3px;background:#cbcdc7}
+#meter i.lit {background:var(--accent)}
+.take-row button {flex:1;background:#e7e8e2;height:42px;font-size:13px;font-weight:600}
+.take-row button:hover:not(:disabled) {background:#d9dbd4}
+#record,#liveMic[aria-pressed=true],#replay[aria-pressed=true] {background:var(--ink);color:white}
+#record i {height:10px;width:10px;border-radius:50%;background:#ff6239}
+#record[aria-pressed=true] i {border-radius:2px}
+#voice button:disabled {opacity:.45;cursor:default}
+#erase {flex:0 0 38px}
+#audioStatus {font:12px/1.4 Arial,sans-serif;color:#51534b;margin:9px 3px;letter-spacing:0}
+.save-row {border-top:1px solid var(--line);padding-top:8px}
+#exportLabel {color:var(--muted);margin:0 auto 0 3px}
+.save-row button {flex:0 0 24%;height:38px;border:1px solid var(--line);background:white}
+#voice #cancelTake {flex-basis:84px}
+@media(max-width:700px),(max-height:520px){
+ #timeline {gap:7px}
+ #talk {font-size:12px;padding:0 9px}
+ #voice {padding:0 3px 3px}
+ .take-row {gap:5px}
+}
+@media(max-height:520px){
+ #timeline {width:clamp(207px,100vw - 390px,340px)}
+ #voice {width:min(630px,100vw - 2 * var(--edge) - 16px);display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items:center}
+ .save-row {padding:0;border:none}
+ .save-row button {flex-basis:26%}
+ #audioStatus {grid-column:2;grid-row:1}
+ .take-row:not(.save-row) {grid-row:2}
+}
+@media(max-height:520px) and (max-width:550px){
+ #timeline {width:auto}
+ #voice {display:block}
+}
