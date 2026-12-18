@@ -5,7 +5,10 @@ Rig: GNM's four joints (neck, head, left_eye, right_eye) with its own skinning
 weights. Animation: per-frame joint rotations plus one expression morph target
 per frame, so any glTF viewer replays the fitted performance.
 
-Usage: python build_glb.py params.npz out.glb --fps 5 [--align-to portrait.glb]
+Usage: python build_glb.py params.npz out.glb --fps 5 [--texture skin.jpg]
+
+With --texture, vertices are split along UV seams so GNM's skin UV tile maps
+the baked texture (see bake_texture.py) onto the skin material.
 """
 import argparse
 import json
@@ -23,6 +26,8 @@ ap.add_argument('--fps', type=float, default=5.0)
 ap.add_argument('--ref_frame', type=int, default=None,
                 help='Frame whose head orientation becomes the front view. '
                      'Default: the average head orientation over the clip.')
+ap.add_argument('--texture', default=None,
+                help='JPEG or PNG for the skin, laid out in GNM UV tile 1001.')
 ap.add_argument('--offset', type=float, nargs=3, default=None,
                 help='Translation added to the whole model, in metres.')
 args = ap.parse_args()
@@ -84,6 +89,22 @@ W = np.take_along_axis(W, order, 1)
 joints = order.astype(np.uint8)
 joints[W == 0] = 0  # glTF: zero-weight joint slots must index joint 0
 
+# Split vertices along UV seams so each corner keeps its own UV.
+if args.texture:
+  corner_uv = np.asarray(g.triangle_uvs, np.float32).reshape(-1, 2)
+  key = np.c_[tri.reshape(-1), np.round(corner_uv * 1e5)]
+  _, first, inverse = np.unique(key, axis=0, return_index=True,
+                                return_inverse=True)
+  src = tri.reshape(-1)[first]
+  uv = corner_uv[first].copy()
+  uv[:, 1] = 1.0 - uv[:, 1]
+  tri_out = inverse.reshape(-1, 3).astype(np.uint32)
+  base, nrm, W, joints = base[src], nrm[src], W[src], joints[src]
+  targets = [t[src] for t in targets]
+  V = len(base)
+else:
+  tri_out = tri
+
 # Split triangles into material groups.
 groups = [
     ('Cornea', 'eye_exteriors', [1.0, 1.0, 1.0], 0.05),
@@ -105,7 +126,7 @@ for name, grp, col, rough in groups:
     m = np.asarray(g.vertex_group_mask(grp)).astype(bool)
     sel = m[tri].all(1) & ~assigned
   assigned |= sel
-  prims_idx.append(tri[sel].reshape(-1))
+  prims_idx.append(tri_out[sel].reshape(-1))
 
 # ---- Assemble glTF ----
 blob = bytearray()
@@ -142,9 +163,12 @@ for (name, _, col, rough), idx in zip(groups, prims_idx):
   if not len(idx):
     continue
   clear = name == 'Cornea'
+  textured = args.texture and name == 'Skin'
   materials.append({'name': name, 'pbrMetallicRoughness': {
-      'baseColorFactor': col + [0.08 if clear else 1.0], 'metallicFactor': 0.0,
-      'roughnessFactor': rough}, **({'alphaMode': 'BLEND'} if clear else {})})
+      'baseColorFactor': ([1.0, 1.0, 1.0] if textured else col)
+                         + [0.08 if clear else 1.0], 'metallicFactor': 0.0,
+      'roughnessFactor': rough,
+      **({'baseColorTexture': {'index': 0}} if textured else {})}, **({'alphaMode': 'BLEND'} if clear else {})})
   primitives.append({
       'attributes': {'POSITION': a_pos, 'NORMAL': a_nrm, 'TEXCOORD_0': a_uv,
                      'JOINTS_0': a_j, 'WEIGHTS_0': a_w},
@@ -186,6 +210,17 @@ for j in range(4):
   channels.append({'sampler': len(samplers) - 1,
                    'target': {'node': j + 1, 'path': 'rotation'}})
 
+images = textures = []
+if args.texture:
+  data = open(args.texture, 'rb').read()
+  while len(blob) % 4:
+    blob.append(0)
+  views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': len(data)})
+  blob.extend(data)
+  mime = 'image/png' if args.texture.lower().endswith('.png') else 'image/jpeg'
+  images = [{'name': 'Skin', 'bufferView': len(views) - 1, 'mimeType': mime}]
+  textures = [{'source': 0, 'sampler': 0}]
+
 doc = {
     'asset': {'version': '2.0',
               'generator': 'GNM Head (google/gnm) fit, build_glb.py'},
@@ -200,6 +235,8 @@ doc = {
     'animations': [{'name': 'Performance', 'samplers': samplers,
                     'channels': channels}],
     'materials': materials,
+    **({'images': images, 'textures': textures,
+        'samplers': [{'magFilter': 9729, 'minFilter': 9987}]} if images else {}),
     'accessors': accessors,
     'bufferViews': views,
     'buffers': [{'byteLength': len(blob)}],

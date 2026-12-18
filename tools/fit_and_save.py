@@ -16,7 +16,8 @@ r"""Fits a 3D GNM Head to a video with Fitter (FirstOrderFitter).
 
 Modified from gnm/prediction/examples/fit_gnm_to_video.py in google/gnm:
 uses IterativeDetector for faster tracking of a clear portrait, and saves the
-fitted identity, expression, rotations and translation to <output>.npz.
+fitted identity, expression, rotations and translation to <output>.npz,
+with the solved camera and every mesh vertex projected into every frame.
 
 Example usage:
   python gnm/prediction/examples/fit_gnm_to_video.py \
@@ -238,30 +239,33 @@ def main(argv: Sequence[str]) -> None:
   )
 
   gp = fitted_parameters.gnm
+  cam = fitted_parameters.camera
+  extra = {}
+  try:
+    # Project every mesh vertex into every frame, for texture projection.
+    fwd = forward.landmark_fitting_forward(
+        gnm_jnp=gnm_jnp, parameters=fitted_parameters, collection=observations)
+    verts = fwd.gnm_output.vertices
+    extra['vertices_world'] = np.asarray(verts)
+    extra['vertices_2d'] = np.asarray(fwd.camera.project(verts))
+    for name in ('rotation', 'position', 'focal_length', 'principal_point',
+                 'image_size'):
+      extra['camera_' + name] = np.asarray(getattr(cam, name).value)
+  except Exception:  # pylint: disable=broad-except
+    logging.exception('Could not export projections; saving parameters only.')
   np.savez(
       str(output_path.with_suffix('.npz')),
       identity=np.asarray(gp.identity.value),
       expression=np.asarray(gp.expression.value),
       rotations=np.asarray(gp.rotations.value),
       translation=np.asarray(gp.translation.value),
+      **extra,
   )
+  for k, v in extra.items():
+    print(k, v.shape, flush=True)
   print('Saved parameters to', output_path.with_suffix('.npz'), flush=True)
-  # 4. Render fitted GNM Head meshes onto the video frames and save.
-  logging.info('Rendering fitted GNM Head video with Mitsuba...')
-  visualizer = gnm_mesh.GNMMeshVisualizer(gnm_np=gnm_np)
-  try:
-    rendered = visualizer.visualize(observations, fitted_parameters)
-  finally:
-    visualizer.close()
-  output_path.parent.mkdir(parents=True, exist_ok=True)
-  # rendered has shape (people, frames, views, height, width, 3).
-  media.write_video(
-      str(output_path), np.asarray(rendered[0, :, 0]), fps=_FPS.value
-  )
-  saved_path = (
-      output_path if output_path.is_absolute() else output_path.resolve()
-  )
-  print(f'Saved fitted GNM Head mesh overlay video to {saved_path}')
+  # The Mitsuba overlay render is skipped: on a CPU-only machine it can run out
+  # of memory after a long fit. Use fit_gnm_to_video.py for an overlay video.
 
 
 if __name__ == '__main__':
