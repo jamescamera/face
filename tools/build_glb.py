@@ -7,6 +7,11 @@ per frame, so any glTF viewer replays the fitted performance.
 
 Usage: python build_glb.py params.npz out.glb --fps 5 [--texture skin.jpg]
 
+It also carries GNM's 68 named OpenXR expression shapes (jaw_drop,
+lip_corner_puller_l, eyes_closed_r, ...) as sparse morph targets after the
+per-frame ones; the animation keeps them at zero, so sliders or a game engine
+can drive them.
+
 With --texture, vertices are split along UV seams so GNM's skin UV tile maps
 the baked texture (see bake_texture.py) onto the skin material.
 """
@@ -28,6 +33,8 @@ ap.add_argument('--ref_frame', type=int, default=None,
                      'Default: the average head orientation over the clip.')
 ap.add_argument('--texture', default=None,
                 help='JPEG or PNG for the skin, laid out in GNM UV tile 1001.')
+ap.add_argument('--no_openxr', action='store_true',
+                help='Leave out the 68 named OpenXR expression morph targets.')
 ap.add_argument('--offset', type=float, nargs=3, default=None,
                 help='Translation added to the whole model, in metres.')
 args = ap.parse_args()
@@ -65,6 +72,15 @@ for f in range(F):
                    translation=np.zeros(3)), np.float32) + off
   targets.append((v - base).astype(np.float32))
 
+# Named OpenXR expression shapes: linear, identity-independent deltas on the
+# same mesh, exported as sparse morph targets for sliders and game engines.
+xr_names, xr_targets = [], []
+if not args.no_openxr:
+  gx = gnm_numpy.GNM.from_remote(version=gnm_numpy.GNMMajorVersion.V4,
+                                 variant=gnm_numpy.GNMVariant.OPENXR_HEAD)
+  xr_names = list(gx.expression_names)
+  xr_targets = list(np.asarray(gx.expression_basis, np.float32))
+
 tri = np.asarray(g.triangles, np.uint32)
 V = len(base)
 
@@ -101,6 +117,7 @@ if args.texture:
   tri_out = inverse.reshape(-1, 3).astype(np.uint32)
   base, nrm, W, joints = base[src], nrm[src], W[src], joints[src]
   targets = [t[src] for t in targets]
+  xr_targets = [t[src] for t in xr_targets]
   V = len(base)
 else:
   tri_out = tri
@@ -158,6 +175,32 @@ a_j = add(joints, U8, 'VEC4', ARRAY)
 a_w = add(W, FLOAT, 'VEC4', ARRAY)
 a_t = [add(t, FLOAT, 'VEC3', ARRAY, True) for t in targets]
 
+
+def add_view(arr):
+  arr = np.ascontiguousarray(arr)
+  while len(blob) % 4:
+    blob.append(0)
+  views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': arr.nbytes})
+  blob.extend(arr.tobytes())
+  return len(views) - 1
+
+
+def add_sparse(t, eps=2e-5):
+  """Adds a VEC3 morph target as a sparse accessor (only moving vertices)."""
+  idx = np.nonzero(np.linalg.norm(t, axis=1) > eps)[0].astype(np.uint32)
+  i_view, v_view = add_view(idx), add_view(t[idx].astype(np.float32))
+  acc = {'componentType': FLOAT, 'count': int(len(t)), 'type': 'VEC3',
+         'min': np.minimum(t[idx].min(0), 0).tolist(),
+         'max': np.maximum(t[idx].max(0), 0).tolist(),
+         'sparse': {'count': int(len(idx)),
+                    'indices': {'bufferView': i_view, 'componentType': U32},
+                    'values': {'bufferView': v_view}}}
+  accessors.append(acc)
+  return len(accessors) - 1
+
+
+a_t += [add_sparse(t) for t in xr_targets]
+
 materials, primitives = [], []
 for (name, _, col, rough), idx in zip(groups, prims_idx):
   if not len(idx):
@@ -196,7 +239,8 @@ a_ibm = add(np.ascontiguousarray(ibm.transpose(0, 2, 1)).reshape(4, 16),
 times = (np.arange(F) / args.fps).astype(np.float32)
 a_time = add(times, FLOAT, 'SCALAR', minmax=True)
 samplers, channels = [], []
-weights = np.eye(F, dtype=np.float32).reshape(-1)
+weights = np.concatenate([np.eye(F, dtype=np.float32),
+                          np.zeros((F, len(xr_names)), np.float32)], 1).reshape(-1)
 samplers.append({'input': a_time, 'output': add(weights, FLOAT, 'SCALAR'),
                  'interpolation': 'LINEAR'})
 channels.append({'sampler': 0, 'target': {'node': 0, 'path': 'weights'}})
@@ -228,8 +272,9 @@ doc = {
     'scenes': [{'name': 'GNM fit', 'nodes': [0, 1]}],
     'nodes': nodes,
     'meshes': [{'name': 'GNM Head', 'primitives': primitives,
-                'weights': [0.0] * F,
-                'extras': {'targetNames': [f'frame_{f:03d}' for f in range(F)]}}],
+                'weights': [0.0] * (F + len(xr_names)),
+                'extras': {'targetNames': [f'frame_{f:03d}' for f in range(F)]
+                                          + xr_names}}],
     'skins': [{'name': 'GNM rig', 'joints': [1, 2, 3, 4],
                'skeleton': 1, 'inverseBindMatrices': a_ibm}],
     'animations': [{'name': 'Performance', 'samplers': samplers,

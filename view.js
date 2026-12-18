@@ -75,9 +75,15 @@ async function parse(bytes,target){
  const len=new DataView(bytes).getUint32(12,true),start=len+28;
  const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len)));
  function data(i){const b=doc.bufferViews[i];return new Uint8Array(bytes,start+(b.byteOffset||0),b.byteLength)}
+ function view(i,T,n,extra=0){const v=doc.bufferViews[i],o=start+(v.byteOffset||0)+extra;return new T(bytes.slice(o,o+n*T.BYTES_PER_ELEMENT))}
  function read(id){
-  const a=doc.accessors[id],v=doc.bufferViews[a.bufferView],T=TYPED[a.componentType];
-  const o=start+(v.byteOffset||0)+(a.byteOffset||0);return new T(bytes.slice(o,o+a.count*SIZE[a.type]*T.BYTES_PER_ELEMENT))
+  const a=doc.accessors[id],T=TYPED[a.componentType],n=SIZE[a.type];
+  const out=a.bufferView===undefined?new T(a.count*n):view(a.bufferView,T,a.count*n,a.byteOffset||0);
+  if(a.sparse){ // sparse accessor, used for the named expression shapes
+   const sp=a.sparse,idx=view(sp.indices.bufferView,TYPED[sp.indices.componentType],sp.count,sp.indices.byteOffset||0),val=view(sp.values.bufferView,T,sp.count*n,sp.values.byteOffset||0);
+   for(let i=0;i<sp.count;i++)for(let k=0;k<n;k++)out[idx[i]*n+k]=val[i*n+k];
+  }
+  return out;
  }
  const textures=await Promise.all((doc.images||[]).map(i=>texture(new Blob([data(i.bufferView)],{type:i.mimeType}))));
  const white=await texture(),cache=new Map();
@@ -89,6 +95,7 @@ async function parse(bytes,target){
   if(targets.length||node.skin!==undefined){
    const base=read(a0.POSITION),pos=new Float32Array(base),nrm=new Float32Array(read(a0.NORMAL));
    rig={base,pos,nrm,targets:targets.map(t=>read(t.POSITION)),weights:new Float32Array(mesh.weights||targets.map(()=>0)),
+    names:(mesh.extras&&mesh.extras.targetNames)||[],extra:new Float32Array(targets.length),
     indices:mesh.primitives.map(p=>read(p.indices)),posBuf:buffer(gl.ARRAY_BUFFER,pos,gl.DYNAMIC_DRAW),nrmBuf:buffer(gl.ARRAY_BUFFER,nrm,gl.DYNAMIC_DRAW)};
    if(node.skin!==undefined){
     const sk=doc.skins[node.skin];
@@ -132,14 +139,15 @@ function sample(c,time){
  if(n===4){const l=Math.hypot(...o);for(let m=0;m<4;m++)o[m]/=l}
  return o;
 }
-function pose(rig,time){
+function pose(rig,time,neutral=false){
  const local=rig.local.map(l=>({t:l.t,r:l.r}));
- for(const c of rig.channels||[]){
+ rig.weights.fill(0);
+ if(!neutral)for(const c of rig.channels||[]){
   const v=sample(c,time);
   if(c.path==='weights')rig.weights.set(v);else if(c.path==='rotation')local[c.node]={...local[c.node],r:v};
  }
  const {base,pos,nrm}=rig;pos.set(base);
- rig.targets.forEach((t,k)=>{const w=rig.weights[k];if(w>1e-4)for(let i=0;i<pos.length;i++)pos[i]+=w*t[i]});
+ rig.targets.forEach((t,k)=>{const w=rig.weights[k]+rig.extra[k];if(w>1e-4)for(let i=0;i<pos.length;i++)pos[i]+=w*t[i]});
  if(rig.joints){
   const world=[];const get=n=>world[n]||(world[n]=rig.parent[n]<0?trs(local[n].t,local[n].r):mul(get(rig.parent[n]),trs(local[n].t,local[n].r)));
   const skin=rig.nodes.map((n,j)=>mul(get(n),rig.ibm.subarray(j*16,j*16+16)));
@@ -163,6 +171,7 @@ function pose(rig,time){
 }
 function frameLabel(){
  const rig=current.rigs[0];if(!rig||!rig.duration)return;
+ if(neutralView()){$('#frame').textContent='NEUTRAL';return}
  $('#frame').textContent=String(Math.floor(clock*rig.fps)%Math.round(rig.duration*rig.fps+1)+1).padStart(2,'0')+' / '+Math.round(rig.duration*rig.fps+1);
 }
 function draw(){
@@ -209,7 +218,7 @@ async function show(name){
  if(!m.ready){$('#info').textContent='Loading model…';document.body.classList.remove('ready');await parse(await fetchModel(m),m)}
  current=m;parts=m.parts;
  const dl=$('#download');dl.href=m.url;dl.download=m.file;
- if(m.rigs.length){clock=0;pose(m.rigs[0],0);frameLabel();perform(true)}else perform(false);
+ if(m.rigs.length){clock=0;pose(m.rigs[0],0);frameLabel();perform(true)}else{perform(false);if(panelOpen)openPanel(false)}
  document.body.classList.add('ready');draw();
 }
 async function load(){
@@ -229,7 +238,7 @@ function tick(time){
 }
 function run(){cancelAnimationFrame(frame);if(spinning||performing){last=performance.now();frame=requestAnimationFrame(tick)}}
 function spin(on){spinning=on;$('#spin').setAttribute('aria-pressed',on);hideHint();run()}
-function perform(on){performing=on&&current.rigs.length>0;$('#perform').setAttribute('aria-pressed',performing);run()}
+function perform(on){performing=on&&current.rigs.length>0;$('#perform').setAttribute('aria-pressed',performing);if(!performing&&current.rigs.length&&panelOpen)refresh();run()}
 function reset(){spin(false);pitch=yaw=offset=0;scale=1;draw()}
 $('#spin').onclick=()=>spin(!spinning);
 $('#perform').onclick=()=>perform(!performing);
@@ -269,4 +278,58 @@ canvas.onkeydown=e=>{
 window.addEventListener('resize',draw);
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();spin(false);perform(false)});
 canvas.addEventListener('webglcontextrestored',()=>{for(const m of Object.values(models)){m.parts.length=0;m.rigs.length=0;m.ready=false}setup();const name=current===models.gnm?'gnm':'scan';show(name)});
+// Expression sliders: friendly controls over GNM's named OpenXR shapes.
+// Two-way controls map the left half of the slider to the first set.
+const both=(n,w=1)=>({[n+'_l']:w,[n+'_r']:w});
+const CONTROLS=[
+ ['Jaw open',{jaw_drop:1}],
+ ['Smile',{...both('lip_corner_puller'),...both('cheek_raiser',.4)}],
+ ['Frown',both('lip_corner_depressor')],
+ ['Pucker',both('lip_pucker')],
+ ['Oo',{lip_funneler_lb:1,lip_funneler_lt:1,lip_funneler_rb:1,lip_funneler_rt:1}],
+ ['Stretch',both('lip_stretcher')],
+ ['Press lips',both('lip_pressor')],
+ ['Puff cheeks',both('cheek_puff')],
+ ['Sneer',{...both('nose_wrinkler'),...both('upper_lip_raiser',.6)}],
+ ['Brows up',{...both('inner_brow_raiser'),...both('outer_brow_raiser')}],
+ ['Brows down',both('brow_lowerer')],
+ ['Wide eyes',both('upper_lid_raiser')],
+ ['Blink',both('eyes_closed')],
+ ['Wink',{eyes_closed_r:1}],
+ ['Tongue out',{tongue_out:1}],
+ ['Look',both('eyes_look_right'),both('eyes_look_left')],
+ ['Look up',both('eyes_look_down'),both('eyes_look_up')],
+ ['Mouth',{mouth_right:1},{mouth_left:1}],
+ ['Jaw side',{jaw_sideways_right:1},{jaw_sideways_left:1}],
+];
+const sliders=[];let panelOpen=false;
+function neutralView(){return panelOpen&&!performing}
+function refresh(){
+ const rig=current.rigs[0];if(!rig)return;
+ rig.extra.fill(0);
+ for(const {input,pos,neg} of sliders){
+  const v=+input.value;
+  for(const [n,w] of Object.entries(v>=0?pos:neg)){const k=rig.names.indexOf(n);if(k>=0)rig.extra[k]+=w*Math.abs(v)}
+ }
+ if(!performing){pose(rig,Math.min(clock,rig.duration||0),neutralView());frameLabel();draw()}
+}
+function buildSliders(){
+ const list=$('#sliders');if(sliders.length)return;
+ CONTROLS.forEach(([label,a,b],i)=>{
+  const two=!!b,row=document.createElement('label'),input=document.createElement('input');
+  row.className='slider'+(two?' two':'');
+  input.type='range';input.min=two?-1:0;input.max=1;input.step=.01;input.value=0;input.id='x'+i;
+  row.innerHTML=`<span>${label}</span>`;row.append(input);list.append(row);
+  sliders.push({input,pos:two?b:a,neg:two?a:{}});
+  input.oninput=()=>{hideHint();if(performing)perform(false);refresh()};
+  input.ondblclick=()=>{input.value=0;refresh()};
+ });
+}
+function openPanel(on){
+ panelOpen=on&&current.rigs.length>0;$('#express').setAttribute('aria-pressed',panelOpen);$('#expr').hidden=!panelOpen;document.body.classList.toggle('expr-open',panelOpen);
+ if(panelOpen){buildSliders();if(performing)perform(false)}
+ refresh();
+}
+$('#express').onclick=()=>{hideHint();openPanel(!panelOpen)};
+$('#zero').onclick=()=>{sliders.forEach(s=>s.input.value=0);refresh()};
 load().catch(e=>{console.error(e);$('#info').textContent=e.message});
