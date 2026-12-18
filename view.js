@@ -15,6 +15,9 @@ function setup(){
  layout(location=2) in vec2 uv;
  layout(location=3) in vec3 rest;
  uniform vec4 camera;
+ uniform highp int surface;
+ uniform mat4 head;
+ out vec3 strand;
  uniform vec3 eyeL,eyeR;
  out vec3 eye;
  out float depthInMouth;
@@ -28,11 +31,18 @@ function setup(){
  return vec3(b.x,f*b.y-d*b.z,d*b.y+f*b.z);
  }
  void main(){
+ vec3 point=p;
  normal=turn(n);tex=uv;
+ strand=vec3(0.);
+ if(surface==4){
+  point=(head*vec4(p,1.)).xyz;
+  normal=turn(mat3(head)*n);
+  strand=turn(mat3(head)*rest);
+ }
  // Bind-space coordinates follow the eye through both joint rotations.
  eye=(rest-(rest.x>0.?eyeL:eyeR))/.0054;
  depthInMouth=smoothstep(.080,.121,rest.z);
- vec3 pos=turn(p-vec3(0.,.023,0.))+vec3(0.,.023+camera.w,0.);
+ vec3 pos=turn(point-vec3(0.,.023,0.))+vec3(0.,.023+camera.w,0.);
  position=pos;
  float depth=.71-pos.z;
  gl_Position=vec4(pos.xy*frame*camera.z,(1.1*depth-.36),depth);
@@ -42,9 +52,10 @@ function setup(){
  uniform sampler2D img;
  uniform int mode;
  uniform vec4 mat;
- uniform int surface;
+ uniform highp int surface;
  in vec3 eye;
  in float depthInMouth;
+ in vec3 strand;
  centroid in vec2 tex;
  in vec3 normal,position;
  out vec4 frag;
@@ -73,6 +84,19 @@ function setup(){
    col*=mix(.96,.38,smoothstep(-.36,.74,eye.y))*(1.-.62*smoothstep(1.2,2.4,radius));
    vec2 catchlight=eye.xy-vec2(-.34,.31);
    col+=vec3(.55,.53,.49)*(1.-smoothstep(.055,.175,length(catchlight)));
+ }else if(surface==4){
+   vec3 T=normalize(strand);
+   float h=dot(T,H);
+   float shine=exp(-36.*(h-.12)*(h-.12));
+   float soft=exp(-12.*(h+.26)*(h+.26));
+   float u=tex.x+.045*tex.y;
+   // Reduce strand contrast when a lock is too narrow to resolve.
+   float detail=1.-smoothstep(.012,.14,fwidth(u));
+   float grain=.95+detail*(.19*sin(u*37.7)+.18*sin(u*69.12)+.21*sin(u*113.1)+.12*sin(u*276.46));
+   float light=(.33+.51*key+.14*fill+.20*N.y);
+   col=vec3(.037,.022,.015)*light*tex.y*grain;
+   col+=vec3(.024,.018,.014)*(shine+.42*soft)*(.12+.88*key)*tex.y*grain;
+   col+=vec3(.047,.031,.023)*rim;
  }else if(surface>=2){
    float cavity=mix(.035,.56,depthInMouth*depthInMouth);
    col*=cavity*(surface==2?.82:.35);
@@ -151,6 +175,7 @@ async function parse(bytes,target){
     const j=rig.nodes.indexOf(node)*16;
     return [-rig.ibm[j+12],-rig.ibm[j+13],-rig.ibm[j+14]];
    });
+   rig.headJoint=rig.nodes.findIndex(n=>doc.nodes[n].name==='head');
    target.rigs.push(rig);
   }
   for(const p of mesh.primitives){
@@ -173,6 +198,20 @@ async function parse(bytes,target){
    target.parts.push({vao,idx,indices,triangles,surface,tex:mat.baseColorTexture?textures[mat.baseColorTexture.index]:white,values:[...(mat.baseColorFactor||[1,1,1,1]).slice(0,3),mat.roughnessFactor??1]});
   }
  });
+ const rig=target.rigs[0];
+ if(rig&&rig.headJoint>=0&&typeof portraitHair==='function'){
+  const {vertices,indices}=portraitHair();
+  const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+  buffer(gl.ARRAY_BUFFER,vertices);
+  for(const [slot,size,offset] of [[0,3,0],[1,3,3],[2,2,6],[3,3,8]]){
+   gl.vertexAttribPointer(slot,size,gl.FLOAT,false,44,offset*4);gl.enableVertexAttribArray(slot);
+  }
+  buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+  rig.hair={vao,count:indices.length};
+  // Keep the original model available in Clay and Mesh.
+  const blocks=hairGLB(new Uint8Array(bytes),{vertices,indices});
+  target.hairUrl=URL.createObjectURL(new Blob(blocks,{type:'model/gltf-binary'}));
+ }
  target.ready=true;
 }
 // Column-major 4x4 helpers for the GNM rig.
@@ -209,6 +248,7 @@ function pose(rig,time,neutral=false){
  if(rig.joints){
   const world=[];const get=n=>world[n]||(world[n]=rig.parent[n]<0?trs(local[n].t,local[n].r):mul(get(rig.parent[n]),trs(local[n].t,local[n].r)));
   const skin=rig.nodes.map((n,j)=>mul(get(n),rig.ibm.subarray(j*16,j*16+16)));
+  rig.head=skin[rig.headJoint];
   const J=rig.joints,W=rig.jw,m=new Float32Array(12);
   for(let v=0;v<pos.length/3;v++){
    m.fill(0);
@@ -254,7 +294,7 @@ function draw(exportSize=0){
  gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const loc=n=>gl.getUniformLocation(program,n);
  const rig=current.rigs[0];
- const z=Math.min(w*(rig ? 4.38 : 3.72),h*(rig ? 3.29 : 3.37));
+ const z=Math.min(w*(rig ? 4.27 : 3.72),h*(rig ? 3.12 : 3.37));
  if(rig){
   gl.uniform3fv(loc('eyeL'),rig.centres[0]);
   gl.uniform3fv(loc('eyeR'),rig.centres[1]);
@@ -265,8 +305,9 @@ function draw(exportSize=0){
  const ground=$('#shadow').style;
  ground.top=(h*.5+(rig ? .143 : .138)*z*scale)+'px';
  ground.width=((rig ? .21 : .28)*z*scale)+'px';ground.opacity=clamp(1-Math.abs(pitch)*3-Math.abs(offset)*20,0,1);
- gl.uniform4f(loc('camera'),yaw,pitch,scale,offset+(rig ? .041 : .022)-(scale-1)*.049);
+ gl.uniform4f(loc('camera'),yaw,pitch,scale,offset+(rig ? .029 : .022)-(scale-1)*.049);
  gl.uniform2f(loc('frame'),z/w,z/h);
+ gl.uniform1i(loc('surface'),0);
  if(mode===2){
  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.uniform1i(loc('mode'),3);
  for(const part of parts){
@@ -281,6 +322,12 @@ function draw(exportSize=0){
  gl.uniform4fv(loc('mat'),part.values);gl.bindVertexArray(part.vao);gl.bindTexture(gl.TEXTURE_2D,part.tex);
  if(mode===2)drawEdges(part);
  else gl.drawElements(gl.TRIANGLES,part.idx.count,part.idx.componentType,0)
+ }
+ if(rig?.hair&&mode===0){
+  gl.uniformMatrix4fv(loc('head'),false,rig.head);
+  gl.uniform1i(loc('surface'),4);
+  gl.bindVertexArray(rig.hair.vao);
+  gl.drawElements(gl.TRIANGLES,rig.hair.count,gl.UNSIGNED_INT,0);
  }
 }
 const pointers=new Map(),clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
@@ -365,9 +412,16 @@ seek.onpointerdown=()=>perform(false);
 seek.onchange=scrub;
 seek.onclick=()=>{if(neutral)scrub()};
 looks.forEach((btn,i)=>btn.onclick=()=>{
- mode=i;looks.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));hideHint();draw();
+ mode=i;setDownload(current);looks.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));hideHint();draw();
 });
 
+function setDownload(m){
+ const dl=$('#download'),hair=mode===0&&m.hairUrl;
+ dl.download=hair?'Face-Hair.glb':m.file;
+ dl.href=hair||m.url||m.file;
+ dl.title=hair?'Download GLB with 3D hair':'Download original GLB';
+ dl.setAttribute('aria-label',dl.title);
+}
 async function fetchModel(m){
  const embedded=m===models.scan&&$('#model');
  if(embedded){
@@ -394,8 +448,7 @@ async function show(name){
  perform(false);spin(false);openPanel(false);
  document.body.dataset.model=name;
  modelButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===name));
- const dl=$('#download');
- dl.download=m.file;dl.href=m.url||m.file;
+ setDownload(m);
  if(!gl){showError('WebGL 2 is unavailable. You can still download the model.',false);return}
  if(!m.ready){
   showError('Loading '+(name==='gnm'?'GNM Head':'scan')+'…',false);
@@ -413,7 +466,7 @@ async function show(name){
  }
  if(id!==selection)return;
  current=m;parts=m.parts;
- dl.href=m.url||m.file;
+ setDownload(m);
  if(m.rigs.length){
   const rig=m.rigs[0];
   seek.max=Math.round(rig.duration*rig.fps)+1;
@@ -444,6 +497,7 @@ canvas.addEventListener('webglcontextlost',e=>{
 canvas.addEventListener('webglcontextrestored',()=>{
  for(const key of Object.keys(models)){
   if(models[key].url)URL.revokeObjectURL(models[key].url);
+  if(models[key].hairUrl)URL.revokeObjectURL(models[key].hairUrl);
   models[key]={file:models[key].file,parts:[],rigs:[]};
  }
  load();

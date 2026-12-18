@@ -1,0 +1,191 @@
+'use strict';
+
+// Guides in millimetres, relative to this portrait's GNM bind pose.
+// Each row follows one lock from inside the scalp out to its free end.
+function portraitHair(){
+ const fringe=[
+  [[26,111,78],[23,126,86],[4,129,97],[-24,116,100],[-49,92,91],[-63,65,68],[-67,27,64]],
+  [[26,117,69],[17,136,79],[-8,138,88],[-41,119,86],[-64,95,71],[-71,58,50],[-69,5,58]],
+  [[23,122,52],[11,144,61],[-21,146,69],[-55,123,71],[-75,89,52],[-78,40,44],[-69,3,56]],
+  [[19,128,30],[2,151,35],[-38,144,46],[-69,116,48],[-81,81,35],[-80,25,34],[-64,-14,50]],
+  [[14,129,5],[-10,153,16],[-50,140,26],[-79,105,24],[-86,75,13],[-79,49,-6],[-85,25,-25]],
+  [[10,119,-33],[-16,145,-22],[-54,131,-13],[-79,105,-14],[-87,73,-25],[-83,43,-39],[-85,12,-46]]
+ ];
+ const part=[
+  [[20,113,80],[36,123,86],[52,108,81],[63,88,72],[69,69,55],[69,44,41],[67,25,32]],
+  [[20,117,63],[43,132,67],[62,112,65],[70,92,58],[76,68,46],[72,45,33],[67,22,32]],
+  [[16,127,33],[41,142,42],[68,120,41],[81,94,32],[83,73,25],[80,48,13],[79,36,-13]],
+  [[11,127,9],[39,147,19],[70,122,20],[85,94,8],[84,71,-4],[81,52,-19],[83,28,-32]],
+  [[6,120,-32],[37,140,-23],[65,121,-18],[82,94,-22],[86,69,-30],[79,39,-39],[83,15,-42]]
+ ];
+ // Wrap the nape in a half ellipse. The shorter outer locks flick past the ears.
+ function back(a){
+  const c=Math.cos(a),s=Math.sin(a),side=Math.abs(c);
+  const twist=sin(9*a),flick=Math.pow(side,4);
+  const endY=-84-16*s+9*twist+4*cos(21*a);
+  return [[10,116,-16],[9+37*c,143-6*s,-20-39*s],
+   [71*c,121-15*s,-22-68*s],[84*c,78-11*s,-27-82*s],
+   [83*c+5*twist,36,-32-79*s],[82*c-5*twist,3,-30-74*s+4*twist],
+   [76*c-6*twist,-26,-23-70*s+6*twist],[75*c+4*twist,-49,-16-66*s],
+   [83*c+6*twist,endY+8,-10-71*s-6*twist],[c*(87+19*flick)+3*twist,endY+15*flick,-5-88*s]];
+ }
+ let seed=414;
+ const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ const jitter=()=>random()*2-1;
+ const {sin,cos,PI}=Math;
+ const mix=(a,b,t)=>a.map((v,k)=>v+(b[k]-v)*t);
+ const unit=v=>{const n=Math.hypot(...v)||1;return v.map(x=>x/n)};
+ const cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a];
+ function curve(points,t){
+  const last=points.length-1,u=t*last,i=Math.min(last-1,Math.floor(u)),f=u-i;
+  const a=points[Math.max(0,i-1)],b=points[i],c=points[i+1],d=points[Math.min(last,i+2)];
+  return b.map((q,k)=>{
+   const m=(c[k]-a[k])*.5,n=(d[k]-q)*.5;
+   return q+f*(m+f*(3*(c[k]-q)-2*m-n+f*(2*(q-c[k])+m+n)));
+  });
+ }
+ const vertices=[],indices=[];
+ // Flattened tapered sections carry their own tangent for directional sheen.
+ function lock(path,width,shade,fine){
+  const steps=(path.length-1)*(fine?2:4),sides=fine?3:8;
+  const stride=fine?sides:sides+1;
+  const length=(width<2 ? .82+.18*random() : .91+.09*random()),phase=6.28*random();
+  const centres=[];
+  for(let i=0;i<=steps;i++){
+   const t=i/steps,p=curve(path,t*length);
+   const wave=(fine?2.3:2.1)*sin(phase+t*13)*sin(PI*t);
+   centres.push([p[0]+wave,p[1],p[2]+wave*.65]);
+  }
+  let axis;
+  for(let i=0;i<=steps;i++){
+   const p=centres[i],t=i/steps,before=centres[Math.max(0,i-1)],after=centres[Math.min(steps,i+1)];
+   const tangent=unit(after.map((v,k)=>v-before[k]));
+   if(!axis)axis=unit(cross(tangent,[p[0],p[1]-45,p[2]-10]));
+   const up=unit(cross(axis,tangent));
+   axis=unit(cross(tangent,up));
+   const r=width*(.01+Math.min(1,.28+4*t)*Math.pow(1-t*t,.71));
+   const idx=vertices.length/11;
+   for(let j=0;j<stride;j++){
+    const a=2*PI*j/sides,x=cos(a),y=sin(a),flat=fine ? .88 : .57;
+    for(let k=0;k<3;k++)vertices.push(.001*(p[k]+r*(x*axis[k]+flat*y*up[k])));
+    for(let k=0;k<3;k++)vertices.push(x*flat*axis[k]+y*up[k]);
+    vertices.push((fine?0:j/sides),shade*(.50+.50*Math.min(1,t*3)),...tangent);
+    if(i&&j<sides){
+     const u=idx+j,v=idx+(j+1)%stride;
+     indices.push(u-stride,u,v-stride,u,v,v-stride);
+    }
+   }
+  }
+ }
+ function bunch(path,width){
+  const variation=.6+width*.30;
+  const guide=path.map((p,i)=>p.map(v=>v+jitter()*variation*(i===path.length-1?2:1)));
+  lock(guide,width,.68+.58*random(),false);
+  for(let k=0;k<4;k++){
+   const delta=[jitter(),jitter(),jitter()];
+   const strand=guide.map((p,i)=>p.map((v,j)=>v+width*delta[j]*(i===0 ? .12 : .87)+jitter()*(width*.32)));
+   lock(strand,.12+random()*.32,.75+random()*1.4,true);
+  }
+ }
+ function sweep(guides,count,width){
+  for(let i=0;i<count;i++){
+   const f=(i+.8*random())/count*(guides.length-1),k=Math.floor(f);
+   bunch(guides[k].map((p,j)=>mix(p,guides[k+1][j],f-k)),width*(.57+.64*random()));
+  }
+ }
+ for(let i=0;i<90;i++)bunch(back(PI*(i+random())/90),5+5*random());
+ // Fill the underside at the nape, shortening the inner layer towards the neck.
+ for(let i=0;i<36;i++){
+  const path=back(PI*(i+random())/36);
+  bunch(path.map(([x,y,z],j)=>[x*.88,y-6,z+Math.min(23,j*3)]),8);
+ }
+ sweep(fringe,65,6.6);
+ sweep(part,48,6.5);
+ // A few separated forelocks break the silhouette below the main sweep.
+ sweep([
+  [[25,113,78],[21,127,91],[4,124,103],[-21,109,108],[-34,88,110],[-37,62,107]],
+  [[20,117,73],[14,132,90],[-5,125,103],[-33,104,101],[-48,84,92],[-57,46,87]]
+ ],10,1.25);
+ sweep([
+  [[-49,98,53],[-73,81,54],[-77,49,51],[-76,16,40],[-68,-4,40],[-64,-20,53]],
+  [[-50,92,44],[-78,79,40],[-79,48,35],[-78,11,28],[-74,-14,27],[-66,-39,39]]
+ ],12,3);
+ sweep([
+  [[52,100,51],[70,83,50],[75,59,46],[72,38,33],[68,16,31]],
+  [[57,89,39],[76,77,43],[77,55,34],[76,41,26],[71,19,21]]
+ ],9,3.8);
+ // Wisps at the part and over the longer temple. Vary their lengths independently.
+ sweep([
+  [[22,107,81],[20,116,93],[9,121,96],[-10,117,98],[-26,106,99]],
+  [[24,109,80],[28,119,88],[34,119,89],[42,108,89],[51,91,83]]
+ ],7,.95);
+ sweep([
+  [[-70,59,39],[-74,32,49],[-71,0,45],[-64,-19,52],[-59,-31,58]],
+  [[-65,52,34],[-76,24,38],[-75,-6,32],[-64,-33,34],[-63,-53,48]]
+ ],7,1.5);
+ return {vertices:new Float32Array(vertices),indices:new Uint32Array(indices)};
+}
+
+// Append the hair in a second mesh, leaving the source rig untouched.
+// Return blob parts so the browser and command-line exporter share one format.
+function hairGLB(input,{vertices,indices}){
+ const jsonEnd=20+new DataView(input.buffer,input.byteOffset).getUint32(12,true);
+ const doc=JSON.parse(new TextDecoder().decode(input.subarray(20,jsonEnd)));
+ const bin=input.subarray(jsonEnd+8);
+ const view=new DataView(bin.buffer,bin.byteOffset,bin.byteLength);
+ const head=doc.nodes.findIndex(n=>n.name==='head');
+ const skin=doc.skins[0],joint=skin.joints.indexOf(head);
+ if(head<0||joint<0)throw Error('GNM head joint missing');
+ const ibm=doc.accessors[skin.inverseBindMatrices];
+ const offset=(doc.bufferViews[ibm.bufferView].byteOffset||0)+(ibm.byteOffset||0)+joint*64;
+ const inverse=Array.from({length:16},(_,i)=>view.getFloat32(offset+i*4,true));
+
+ // The original binary payload stays at offset zero, preserving all morphs,
+ // skin weights, textures and animation curves exactly.
+ const blocks=[bin];
+ let size=bin.length;
+ function append(data,target,type,componentType,count,extra={}){
+  const bufferView=doc.bufferViews.length;
+  doc.bufferViews.push({buffer:0,byteOffset:size,byteLength:data.byteLength,target});
+  blocks.push(data);
+  size+=data.byteLength;
+  return doc.accessors.push({bufferView,type,componentType,count,...extra})-1;
+ }
+ const count=vertices.length/11;
+ const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
+ const colours=new Uint8Array(count*4);
+ const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ for(let i=0;i<count;i++){
+  const j=i*11,len=Math.hypot(vertices[j+3],vertices[j+4],vertices[j+5]);
+  for(let k=0;k<3;k++){
+   const p=vertices[j+k];
+   positions[i*3+k]=p;
+   min[k]=Math.min(min[k],p);max[k]=Math.max(max[k],p);
+   normals[i*3+k]=vertices[j+3+k]/len;
+   colours[i*4+k]=Math.round([92,57,38][k]*vertices[j+7]);
+  }
+  colours[i*4+3]=255;
+ }
+ const attributes={
+  POSITION:append(positions,34962,'VEC3',5126,count,{min,max}),
+  NORMAL:append(normals,34962,'VEC3',5126,count),
+  COLOR_0:append(colours,34962,'VEC4',5121,count,{normalized:true})
+ };
+ const material=doc.materials.push({name:'Chestnut hair',doubleSided:true,
+  pbrMetallicRoughness:{baseColorFactor:[.13,.13,.13,1],metallicFactor:0,roughnessFactor:.72}})-1;
+ const mesh=doc.meshes.push({name:'Swept hair',primitives:[{
+  attributes,material,indices:append(indices,34963,'SCALAR',5125,indices.length)
+ }]})-1;
+ // The child inherits the head's world transform, so convert from bind space once.
+ const hairNode=doc.nodes.push({name:'Hair',mesh,matrix:inverse})-1;
+ (doc.nodes[head].children??=[]).push(hairNode);
+ doc.buffers[0].byteLength=size;
+ const json=new TextEncoder().encode(JSON.stringify(doc));
+ const text=new Uint8Array((json.length+3)&~3).fill(32);
+ text.set(json);
+ const header=new Uint32Array([0x46546c67,2,28+text.length+size,text.length,0x4e4f534a]);
+ const chunk=new Uint32Array([size,0x004e4942]);
+ return [header,text,chunk,...blocks];
+}
+
+if(typeof module!=='undefined')module.exports={portraitHair,hairGLB};
