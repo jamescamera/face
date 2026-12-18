@@ -3,90 +3,63 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#e7e6e1">
+<meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
-<meta name="description" content="A three-dimensional self-portrait. Rotate, inspect the sculpt, compare it with a GNM Head fit and download the GLB.">
-<style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{font:14px Arial,Helvetica,sans-serif;color:#21221f;background:radial-gradient(ellipse at 48% 34%,#faf9f4,#e6e5df 68%,#d2d2cc);user-select:none;-webkit-user-select:none;--edge:clamp(18px,3.1vw,50px);--bar:#20211f;--accent:#ff5628}
-button,a{font:inherit;text-decoration:none;cursor:pointer;color:inherit;border:none;background:none;padding:0;-webkit-tap-highlight-color:transparent;display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:background .2s,color .2s,transform .2s}
-button:active,a:active{transform:scale(.95)}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
-header,footer{position:absolute;left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:space-between;pointer-events:none}
-header{top:max(22px,env(safe-area-inset-top));padding-top:1vh}
-header>* ,footer>*{pointer-events:auto}
-h1{display:flex;align-items:center;font-weight:650;font-size:clamp(29px,3vw,45px);letter-spacing:-.075em;margin:0;gap:10px}
-h1 svg{width:1.07em;height:1.07em;stroke-width:1.3}
-#download,.round{height:46px;border:1px solid #21221f45;border-radius:32px;background:#f5f5ef55}
-#download{padding:0 19px;font-size:13px;font-weight:bold;letter-spacing:-.015em}
-#download svg{width:17px}
-.round{width:46px}
-#download:hover,.round:hover{background:#ffffffa1}
-canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab;opacity:0;transition:opacity .4s}
-canvas:active{cursor:grabbing}.ready canvas{opacity:1}
-#shadow{pointer-events:none;position:absolute;left:50%;top:80%;width:min(52vh,60vw);height:5vh;transform:translate(-50%,-50%);background:radial-gradient(ellipse,#332e2460,transparent 68%);filter:blur(7px);opacity:0}
-#info{position:absolute;top:50%;text-align:center;width:100%;pointer-events:none}.ready #info{display:none}
-footer{bottom:max(26px,env(safe-area-inset-bottom));padding-bottom:1vh}
-#identifier{font:11px 'Courier New',monospace;letter-spacing:.06em;line-height:1.65}
-#identifier b{display:block;font:bold 14px Arial,sans-serif;letter-spacing:-.015em}
-#controls{display:flex;gap:9px;align-items:center;position:absolute;left:50%;transform:translateX(-50%)}
-#looks{background:var(--bar);border-radius:40px;display:flex;padding:5px;box-shadow:0 4px 12px #21221f16}
-#looks button{color:#ebeae6;padding:0 18px;border-radius:32px;height:40px;font-size:13px;font-weight:500}
-#looks button[aria-pressed=true]{background:#f8f7f1;color:#171816}
-#looks button[aria-pressed=false]:hover{background:#41433f}
-#spin[aria-pressed=true]{background:var(--accent);color:white;border-color:transparent}#spin[aria-pressed=true] .play,#spin[aria-pressed=false] .pause{display:none}
-#angle{display:flex;gap:10px;align-items:center;font:13px 'Courier New',monospace}
-#dial{width:34px;height:34px;stroke-width:1.2}
-#hint{position:absolute;bottom:calc(94px + 1vh);left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;font-size:12px;white-space:nowrap;color:#50514d;transition:opacity .4s}
-#hint span{margin:0 5px}
-#models{display:flex;border:1px solid #21221f45;border-radius:32px;padding:4px;background:#f5f5ef55;position:absolute;left:50%;transform:translateX(-50%)}
-#models button{height:36px;padding:0 16px;border-radius:28px;font-size:13px;font-weight:bold;letter-spacing:-.015em}
-#models button[aria-pressed=true]{background:var(--bar);color:#f8f7f1}#models button[aria-pressed=false]:hover{background:#ffffffa1}
-#perform[aria-pressed=true]{background:var(--bar);color:#f8f7f1;border-color:transparent}
-body:not([data-model=gnm]) #perform,body:not([data-model=gnm]) #frame,body[data-model=gnm] .scan,body:not([data-model=gnm]) .gnm{display:none}
-#frame{font:13px 'Courier New',monospace;margin-right:14px}
-#expr{position:absolute;right:var(--edge);top:calc(max(22px,env(safe-area-inset-top)) + 1vh + 66px);width:258px;max-height:calc(100% - 250px);display:flex;flex-direction:column;background:#f6f5f0e6;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid #21221f2e;border-radius:20px;box-shadow:0 8px 26px #21221f1c}
-#expr[hidden]{display:none}
-#expr header{position:static;display:flex;justify-content:space-between;align-items:center;padding:13px 14px 9px 18px;pointer-events:auto}
-#expr h2{margin:0;font-size:14px;letter-spacing:-.015em}
-#zero{font-size:12px;font-weight:bold;height:28px;padding:0 12px;border-radius:20px;border:1px solid #21221f45}#zero:hover{background:#fff}
-#sliders{overflow-y:auto;padding:2px 18px 14px;overscroll-behavior:contain}
-.slider{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:10px;height:31px;font-size:12px;color:#3a3b37}
-.slider input{width:100%;accent-color:var(--accent);margin:0;cursor:pointer;height:22px}
-.slider.two span::after{content:' ↔';color:#9a9b96}
-#express[aria-pressed=true]{background:var(--bar);color:#f8f7f1;border-color:transparent}
-body:not([data-model=gnm]) #express{display:none}
-@media(max-width:760px){#expr{left:var(--edge);right:var(--edge);width:auto;top:auto;bottom:calc(max(26px,env(safe-area-inset-bottom)) + 1vh + 58px);max-height:min(36vh,300px)}#expr header{padding:9px 12px 5px 16px}body.expr-open canvas,body.expr-open #shadow{transform:translateY(-19vh) scale(.78);transition:transform .3s}body.expr-open #shadow{transform:translate(-50%,-50%) translateY(-19vh) scale(.78)}#models{position:static;transform:none}#models button{padding:0 11px;height:31px;font-size:12px}#frame{display:none!important}#identifier{position:fixed;top:calc(max(22px,env(safe-area-inset-top)) + 1vh + 47px);left:var(--edge);font-size:10px}#identifier b{display:none}#controls{position:static;transform:none}footer{justify-content:center}#angle{position:fixed;right:var(--edge);top:calc(max(22px,env(safe-area-inset-top)) + 1vh + 43px);font-size:11px;gap:5px}#dial{width:21px;height:21px}#download{padding:0 14px;height:39px;font-size:12px}#looks button{padding:0 clamp(10px,3.7vw,17px)}.round{width:42px;height:42px}#controls{gap:6px}}
-@media(max-height:550px){#expr{top:56px;bottom:56px;max-height:none}header{top:10px}footer{bottom:8px}#identifier,#hint,#angle{display:none}#controls{transform:translateX(-50%) scale(.9);position:absolute;white-space:nowrap;bottom:0}#download{height:36px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+<meta name="description" content="An interactive 3D self-portrait. Sculpt expressions, replay the GNM performance and download both models.">
+<link rel="stylesheet" href="studio.css">
 </head>
-<body>
-<div id="shadow"></div>
-<canvas tabindex="0" aria-label="3D portrait. Drag or use arrow keys to rotate, pinch or use plus and minus to zoom. Home resets the view."></canvas>
-<div id="info" role="status">Loading portrait…</div>
+<body data-model="gnm">
 <header>
-<h1><svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="16" rx="13.8" ry="14.6"/><ellipse cx="16" cy="16" rx="8" ry="14.6"/><path d="M2.5 13Q16 21 29.5 13M5 7Q16 13 27 7M3.3 21Q16 28 28.7 21M16 1.4v29.2"/></svg>Face</h1>
-<div id="models" role="group" aria-label="Model"><button data-model="scan" aria-pressed="true" title="Textured scan from the phone video">Scan</button><button data-model="gnm" aria-pressed="false" title="GNM Head fitted to the same video">GNM</button></div>
-<a id="download" href="portrait.glb" download="portrait.glb">Download GLB<svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+  <h1><svg viewBox="0 0 36 36" aria-hidden="true"><ellipse cx="18" cy="18" rx="14.8" ry="16.4"/><ellipse cx="18" cy="18" rx="8.5" ry="16.4"/><path d="M3.3 15Q18 23 32.7 15M6 8Q18 14 30 8M4 23Q18 32 32 23M18 1.6v32.8"/></svg>Face</h1>
+  <div id="models" role="group" aria-label="Model">
+    <button data-model="scan" aria-pressed="false" title="Original textured portrait">Scan</button>
+    <button data-model="gnm" aria-pressed="true" title="Animated GNM Head">GNM<span> Head</span></button>
+  </div>
+  <div class="exports">
+    <button id="photo" class="icon" aria-label="Save transparent PNG" title="Save transparent PNG" disabled><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 1v11H2V8q0-1 1-1z"/><circle cx="12" cy="12.5" r="4"/></svg></button>
+    <a id="download" href="gnm.glb" download="gnm.glb" aria-label="Download original GLB" title="Download original GLB"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download GLB</span></a>
+  </div>
 </header>
-<div id="hint">Drag to rotate <span>·</span> Pinch or scroll to zoom</div>
+<main id="stage">
+  <div id="shadow"></div>
+  <canvas tabindex="0" aria-label="3D portrait. Drag or use arrow keys to rotate, pinch or use plus and minus to zoom. Home resets the view."></canvas>
+  <div id="info" role="status"><span>Loading portrait…</span><button hidden id="retry">Retry</button></div>
+</main>
 <footer>
-<div id="identifier"><span class="scan"><b>Self-portrait</b>STUDY 01 / 2026</span><span class="gnm"><b>GNM Head fit</b>42 FRAMES / 5 FPS</span></div>
-<div id="controls">
-<button class="round" id="spin" aria-label="Auto-rotate" title="Auto-rotate" aria-pressed="false"><svg class="play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7Z" fill="currentColor"/></svg><svg class="pause" viewBox="0 0 24 24"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg></button>
-<button class="round" id="perform" aria-label="Play the fitted performance" title="Play the fitted performance" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/><path d="M8.5 14.2q3.5 3 7 0"/></svg></button>
-<button class="round" id="express" aria-label="Expression sliders" title="Expression sliders" aria-pressed="false" aria-controls="expr"><svg viewBox="0 0 24 24"><path d="M5 4v16M12 4v16M19 4v16"/><circle cx="5" cy="14" r="2.2" fill="currentColor"/><circle cx="12" cy="8" r="2.2" fill="currentColor"/><circle cx="19" cy="16" r="2.2" fill="currentColor"/></svg></button>
-<div id="looks" role="group" aria-label="Surface">
-<button aria-pressed="true">Photo</button><button aria-pressed="false">Clay</button><button aria-pressed="false">Mesh</button>
-</div>
-<button class="round" id="reset" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.7 7M3.5 4.5V10H9"/></svg></button>
-</div>
-<div id="angle"><span id="frame">01 / 42</span><span id="deg">000°</span><svg id="dial" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12.6" stroke-dasharray="1 3.95"/><path stroke="#f44f21" stroke-width="2.6" d="M16 15V3"/></svg></div>
+  <div id="identifier"><b>Self-portrait</b><span class="scan">Study 01 / Scan</span><span class="gnm">Study 01 / GNM</span></div>
+  <div id="dock">
+    <div id="timeline" class="gnm" role="group" aria-label="Performance">
+      <button id="perform" aria-label="Play performance" title="Play performance" aria-pressed="false">
+        <svg class="play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7Z" fill="currentColor"/></svg>
+        <svg class="pause" viewBox="0 0 24 24"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>
+      </button>
+      <input id="seek" type="range" min="1" max="42" step="1" value="1" aria-label="Performance frame">
+      <span id="frame">01 / 42</span>
+      <button id="speed" title="Playback speed" aria-label="Playback speed">1×</button>
+    </div>
+    <div id="controls">
+      <div id="looks" role="group" aria-label="Surface">
+        <button aria-pressed="true"><i></i>Photo</button>
+        <button aria-pressed="false"><i></i>Clay</button>
+        <button aria-pressed="false"><i></i>Mesh</button>
+      </div>
+      <button id="express" class="gnm" aria-label="Expressions" title="Expressions" aria-expanded="false" aria-controls="expr"><svg viewBox="0 0 24 24"><path d="M5 4v16M12 4v16M19 4v16"/><circle cx="5" cy="14" r="2.2" fill="currentColor"/><circle cx="12" cy="8" r="2.2" fill="currentColor"/><circle cx="19" cy="16" r="2.2" fill="currentColor"/></svg><span>Expressions</span><span class="short">Pose</span></button>
+      <button class="icon" id="spin" aria-label="Auto-rotate" title="Auto-rotate" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M7 17C-2 14-1 6 12 6S26 16 11 17m3-4-4 4 4 4"/></svg></button>
+      <button class="icon" id="reset" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.7 7M3.5 4.5V10H9"/></svg></button>
+    </div>
+  </div>
+  <div id="angle"><span id="deg">000°</span><svg id="dial" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12.6" stroke-dasharray="1 3.95"/><path stroke="var(--accent)" stroke-width="2.6" d="M16 15V3"/></svg></div>
 </footer>
 <aside id="expr" hidden aria-label="Expressions">
-<header><h2>Expressions</h2><button id="zero" title="Return every slider to zero">Reset</button></header>
-<div id="sliders"></div>
+  <div class="panel-top">
+    <h2>Expressions</h2>
+    <button id="zero" title="Clear all expressions and return to neutral">Reset</button>
+    <button class="icon" id="close" aria-label="Close expressions"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+  </div>
+  <div id="presets" role="group" aria-label="Expression presets"></div>
+  <div id="sliders"></div>
 </aside>
+<div id="hint" role="status">Drag to rotate &nbsp;·&nbsp; Pinch or scroll to zoom</div>
 <script src="view.js"></script>
 </body>
 </html>
