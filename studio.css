@@ -152,15 +152,15 @@ h2 {font-size:16px;letter-spacing:-.035em;margin:0 auto 0 0}
 #talk svg,#erase svg {width:17px}
 #talk:hover,#voice #record:hover {background:#41433f}
 .voice-open #timeline,.voice-open #controls {display:none}
-#voice {width:min(386px,100vw - 2 * var(--edge) - 16px);padding:0 6px 5px}
+#voice {width:min(420px,100vw - 2 * var(--edge) - 16px);padding:0 6px 5px}
 .take-head,.take-row {display:flex;align-items:center;gap:8px}
 .take-head {padding-left:4px}
 .take-head h2 {margin:0}
 #timer,#exportLabel {font:12px var(--mono);white-space:nowrap;font-variant-numeric:tabular-nums}
 #timer {min-width:5ch;text-align:right}
-#meter {flex:1;display:flex;height:28px;gap:2px;align-items:center;overflow:hidden}
-#meter i {flex:1;border-radius:2px;min-width:1px;height:3px;background:#cbcdc7}
-#meter i.lit {background:var(--accent)}
+#meter {flex:1;display:flex;height:40px;gap:1px;align-items:center;overflow:hidden}
+#meter i {flex:1;border-radius:2px;min-width:0;height:3px;background:#73756e}
+#meter i.lit {background:#f2efe4}
 .take-row button {flex:1;background:#e7e8e2;height:42px;font-size:13px;font-weight:600}
 .take-row button:hover:not(:disabled) {background:#d9dbd4}
 #record,#liveMic[aria-pressed=true],#replay[aria-pressed=true] {background:var(--ink);color:white}
@@ -181,13 +181,63 @@ h2 {font-size:16px;letter-spacing:-.035em;margin:0 auto 0 0}
 }
 @media(max-height:520px){
  #timeline {width:clamp(207px,100vw - 390px,340px)}
- #voice {width:min(630px,100vw - 2 * var(--edge) - 16px);display:grid;grid-template-columns:1fr 1fr;gap:0 12px;align-items:center}
- .save-row {padding:0;border:none}
- .save-row button {flex-basis:26%}
- #audioStatus {grid-column:2;grid-row:1}
- .take-row:not(.save-row) {grid-row:2}
 }
 @media(max-height:520px) and (max-width:550px){
  #timeline {width:auto}
  #voice {display:block}
+}
+
+/* The handles and the waveform use the same time scale. */
+.take-head {gap:4px}
+.take-head button:not(.icon),#takeTools button {height:34px;font-size:12px;padding:0 9px}
+#timer {margin-left:auto}
+#importAudio {gap:4px}
+#importAudio svg {width:15px}
+#undoTake {color:#a33714}
+#wave {
+  position:relative;margin:0 0 9px;height:52px;display:flex;align-items:center;
+  padding:0 14px;border-radius:12px;background:#222420;touch-action:none;
+}
+#selection {position:absolute;inset:0 14px}
+#cutWindow,#cursor,#inPoint,#outPoint {position:absolute;top:0;bottom:0}
+#cutWindow {background:#ff64251a;border-block:2px solid var(--accent);cursor:grab}
+#cutWindow:active {cursor:grabbing}
+#inPoint,#outPoint {width:32px;cursor:ew-resize;display:grid;place-items:center}
+#inPoint {transform:translateX(-80%)}
+#outPoint {transform:translateX(-20%)}
+#inPoint:before,#outPoint:before {
+ content:'';height:100%;width:13px;border-radius:6px;
+ background:linear-gradient(white,white) no-repeat center/2px 15px,var(--accent)
+}
+#cursor {width:2px;background:#fff;pointer-events:none}
+#takeTools {display:flex;align-items:center;gap:3px;margin-top:7px}
+#takeTools #delivery {gap:6px;background:#e9eae5;margin-right:auto}
+#delivery::before {content:'';width:12px;height:16px;background:linear-gradient(currentColor,currentColor) left center/2px 6px no-repeat,linear-gradient(currentColor,currentColor) center/2px 14px no-repeat,linear-gradient(currentColor,currentColor) right center/2px 9px no-repeat}
+#voice #shareClip {background:var(--ink);color:white;border:none}
+#voice:has(#shareClip:not([hidden])) #exportLabel {display:none}
+#voice:has(#shareClip:not([hidden])) .save-row button {flex:1}
+#voice #audioStatus {margin:6px 3px 9px}
+#voice button:disabled {opacity:.52}
+@media(max-height:640px) {
+ #wave {height:42px;margin-bottom:5px}
+ #takeTools {margin-top:3px}
+ #voice #audioStatus {margin:4px 3px;font-size:11px}
+}
+@media(max-height:520px) and (min-width:490px) {
+ .voice-open {grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr)}
+ .voice-open header {grid-column:1/-1}
+ .voice-open footer {display:flex;grid-area:2/2;align-items:center}
+ .voice-open #stage {margin-right:0}
+ .voice-open #identifier,.voice-open #angle {display:none}
+ .voice-open #voice {width:clamp(266px,45vw,380px)}
+ .voice-open #dock {max-height:100%;overflow-y:auto}
+ .take-head {height:36px}
+ .take-row button {height:37px}
+ .save-row {padding-top:4px}
+ #voice .save-row button {height:34px}
+}
+@media(max-width:365px), (max-height:520px) and (max-width:670px){
+ #voice .take-head button:not(.icon),#takeTools button {padding:0 6px;font-size:11px}
+ .take-head {gap:1px}
+ #exitVoice {width:34px}
 }

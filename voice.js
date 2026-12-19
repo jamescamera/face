@@ -2,12 +2,147 @@
 
 (()=>{
  const panel=$('#voice'),status=$('#audioStatus'),timer=$('#timer'),limit=10;
- const meter=Array.from({length:36},()=>$('#meter').appendChild(document.createElement('i')));
+ const meter=Array.from({length:78},()=>$('#meter').appendChild(document.createElement('i')));
  let state='idle',context,stream,input,processor,source,take,animation,timeout;
  let token=0,rig,resume=false,wasNeutral,wasSpin,mod;
  const open=()=>!panel.hidden;
  const recording=()=>state==='record'||state==='live';
  const fmt=t=>t.toFixed(1)+'s';
+ // Keep source audio immutable. Playback and both exports use the exact same cut.
+ let previous=null,shared=null,intensity=1,drag=null;
+ const span=()=>take.end-take.start;
+ const points=[$('#inPoint'),$('#outPoint')];
+ const labels=['Subtle','Natural','Big'];
+ function clearShare(){
+  shared=null;$('#shareClip').hidden=true;
+ }
+ function replaceTake(buffer,frames){
+  previous=take;
+  take={buffer,frames,rate:buffer.sampleRate,start:0,end:Math.min(limit,buffer.duration)};
+  clearShare();
+ }
+ function selectedAudio(){
+  const rate=take.rate,first=Math.round(take.start*rate),last=Math.round(take.end*rate);
+  const cut=context.createBuffer(1,last-first,rate),out=cut.getChannelData(0);
+  out.set(take.buffer.getChannelData(0).subarray(first,last));
+  // A short fade prevents clicks when the handles cut through a syllable.
+  const fade=Math.floor(rate*.004);
+  for(let i=0;i<fade;i++){out[i]*=i/fade;out[out.length-1-i]*=i/fade}
+  return cut;
+ }
+ function drawCut(){
+  const {start,end,buffer,frames}=take,d=buffer.duration;
+  const pos=t=>100*t/d+'%';
+  const range=$('#cutWindow').style;
+  range.left=pos(start);range.width=pos(span());
+  points.forEach((point,i)=>{
+   const t=i?end:start;
+   point.style.left=pos(t);
+   point.setAttribute('aria-valuemin',i?Math.max(0,start+.2):Math.max(0,end-limit));
+   point.setAttribute('aria-valuemax',i?Math.min(d,start+limit):end-.2);
+   point.setAttribute('aria-valuenow',t);
+   point.setAttribute('aria-valuetext',t.toFixed(2)+' seconds');
+  });
+  meter.forEach((bar,i)=>{
+   const p=i/meter.length,q=(i+1)/meter.length;
+   let v=0;
+   for(let j=Math.floor(p*frames.length);j<Math.ceil(q*frames.length);j++)v=Math.max(v,frames[j]?.level||0);
+   bar.style.height=3+v*32+'px';bar.classList.toggle('lit',q*d>=start&&p*d<=end);
+  });
+  timer.textContent=fmt(span());
+ }
+ function trimTime(start,end){
+  clearShare();
+  take.start=start;take.end=end;
+  drawCut();
+  status.textContent=fmt(start)+' – '+fmt(end)+'  ·  '+fmt(span())+' selected';
+ }
+ function adjust(which,t){
+  const {start,end,buffer}=take;
+  if(which===0)trimTime(clamp(t,Math.max(0,end-limit),end-.2),end);
+  else trimTime(start,clamp(t,start+.2,Math.min(buffer.duration,start+limit)));
+ }
+ points.forEach((point,i)=>point.onkeydown=e=>{
+  if(state!=='idle'||!take||!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;
+  e.preventDefault();
+  const delta=e.key==='Home'?-Infinity:e.key==='End'?Infinity:e.key==='ArrowRight' ? .05 : -.05;
+  adjust(i,(i?take.end:take.start)+delta);
+ });
+ const selectionBox=$('#selection');
+ selectionBox.onpointerdown=e=>{
+  if(state!=='idle'||!take||drag||e.button!==0)return;
+  const {left,width}=selectionBox.getBoundingClientRect();
+  const at=(e.clientX-left)/width*take.buffer.duration;
+  let which=points.indexOf(e.target);
+  if(e.target===selectionBox)which=at<take.start?0:1;
+  drag={which,x:e.clientX,seconds:take.buffer.duration/width,start:take.start,end:take.end,id:e.pointerId};
+  selectionBox.setPointerCapture(e.pointerId);
+  if(e.target===selectionBox){adjust(which,at);drag.start=take.start;drag.end=take.end}
+ };
+ selectionBox.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId||!take||state!=='idle')return;
+  const {which,start,end,x,seconds}=drag;
+  const dt=(e.clientX-x)*seconds;
+  if(which===-1){
+   const shift=clamp(dt,-start,take.buffer.duration-end);
+   trimTime(start+shift,end+shift);
+  }else adjust(which,(which?end:start)+dt);
+ };
+ selectionBox.onlostpointercapture=selectionBox.onpointercancel=selectionBox.onpointerup=()=>{drag=null};
+ $('#full').onclick=()=>trimTime(0,Math.min(limit,take.buffer.duration));
+ $('#trim').onclick=()=>{
+  const audible=take.frames.map((f,i)=>({t:i*1024/take.rate,level:f.level}))
+   .filter(f=>f.t>=take.start&&f.t<take.end&&f.level>.14);
+  if(!audible.length){status.textContent='No clear sound in this selection.';return}
+  const start=Math.max(take.start,audible[0].t-.09);
+  const end=Math.min(take.end,audible.at(-1).t+.16);
+  if(end-start>=.2)trimTime(start,end);
+  else status.textContent='Too little audio to trim further.';
+ };
+ $('#undoTake').onclick=()=>{
+  take=previous;previous=null;clearShare();ui('idle','Previous take restored.');
+ };
+ $('#delivery').onclick=()=>{
+  intensity=(intensity+1)%3;
+  $('#delivery').textContent=labels[intensity];
+  $('#delivery').setAttribute('aria-label','Motion intensity · '+labels[intensity]);
+  clearShare();
+  status.textContent=labels[intensity]+' facial movement';
+ };
+ $('#importAudio').onclick=()=>$('#audioFile').click();
+ $('#audioFile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';
+  if(!file||!open()||state!=='idle')return;
+  if(file.size>12*1024*1024){status.textContent='Choose a voice note under 12 MB.';return}
+  const id=++token;
+  ui('import','Opening your audio on this device…');
+  try{
+   const ac=await audio();
+   if(id!==token)return;
+   const decoded=await ac.decodeAudioData(await file.arrayBuffer());
+   if(id!==token)return;
+   if(decoded.duration<.2||decoded.duration>60.1){
+    ui('idle','Choose a clip between 0.2 and 60 seconds.');return;
+   }
+   const buffer=ac.createBuffer(1,decoded.length,decoded.sampleRate);
+   const mono=buffer.getChannelData(0);
+   for(let i=0;i<decoded.numberOfChannels;i++){
+    const channel=decoded.getChannelData(i);
+    for(let j=0;j<channel.length;j++)mono[j]+=channel[j]/decoded.numberOfChannels;
+   }
+   const analyse=speechAnalyser(buffer.sampleRate),frames=[];
+   for(let i=0;i<mono.length;i+=1024)frames.push(analyse(mono.subarray(i,i+1024)));
+   replaceTake(buffer,frames);
+   ui('idle',buffer.duration>limit?'Drag the orange selection to choose up to 10s.':'Drag the ends to trim. Replay to hear your cut.');
+  }catch{
+   if(id===token)ui('idle','Can’t read that clip. Try MP3, WAV or M4A.');
+  }
+ };
+ $('#shareClip').onclick=async()=>{
+  if(!shared)return;
+  try{await navigator.share({files:[shared]})}
+  catch(e){if(e.name!=='AbortError')status.textContent='Share unavailable. The file is in Downloads.'}
+ };
  function levels(value,lit=true){
   for(let i=0;i<meter.length;i++){
    const v=i===meter.length-1?value:+meter[i+1].dataset.v||0;
@@ -18,7 +153,16 @@
  }
  function ui(next,message){
   state=next;
-  const idle=state==='idle',busy=state==='export',waiting=state==='request';
+  const idle=state==='idle',busy=state==='export',waiting=state==='request'||state==='import';
+  drag=null;
+  $('#importAudio').disabled=!idle;
+  $('#undoTake').hidden=!idle||!previous;
+  $('#trim').hidden=$('#full').hidden=!idle||!take;
+  $('#delivery').disabled=!idle&&!recording()&&state!=='play';
+  $('#shareClip').hidden=!idle||!shared;
+  $('#selection').hidden=!take||!(idle||state==='play');
+  $('#cursor').hidden=state!=='play';
+  $('#selection').inert=!idle;
   for(const [id,action,name] of [['liveMic','live','Live'],['record','record','Record'],['replay','play','Replay']]){
    const button=$('#'+id),active=state===action;
    button.disabled=(!active&&!idle)||(action==='play'&&!take);
@@ -28,61 +172,55 @@
   $('#erase').disabled=!idle||!take;
   for(const b of [$('#movie'),$('#gif')]){b.hidden=busy||waiting;b.disabled=!idle}
   $('#cancelTake').hidden=!busy&&!waiting;
-  $('#exportLabel').textContent=waiting?'Microphone':busy?'Rendering…':take?'Save recording':'3s performance';
-  status.textContent=message||(take?'Movie includes audio. GIF loops silently.':'Record up to 10s. Audio stays on this device.');
+  $('#exportLabel').textContent=waiting?(state==='import'?'Opening…':'Microphone'):busy?'Rendering…':take?'Save clip':'3s performance';
+  status.textContent=message||(take?'Drag the ends to trim. Replay to hear your cut.':'Record up to 10s. Audio stays on this device.');
   if(idle){
-   timer.textContent=fmt(take?.duration||0);
-   meter.forEach((bar,i)=>{
-    const v=take?take.frames[Math.floor(i*take.frames.length/meter.length)].open:0;
-    bar.dataset.v=v;bar.style.height=3+v*23+'px';bar.classList.toggle('lit',v>.04);
-   });
+   if(take)drawCut();
+   else timer.textContent='0.0s';
+  }
+  if(!take||recording()){
+   for(const bar of meter){bar.dataset.v=0;bar.style.height='3px';bar.classList.remove('lit')}
   }
   document.body.classList.toggle('encoding',busy);
   $('header').inert=busy;
   $('#stage').inert=busy;
  }
- // A short-time energy envelope opens the jaw. High-frequency energy
- // favours a wider, shallower mouth over a rounded vowel shape.
- function features(samples,rate,last){
-  let energy=0,high=0,low=0;
-  const a=1-Math.exp(-2*Math.PI*1150/rate);
-  for(const v of samples){
-   low+=a*(v-low);energy+=v*v;high+=(v-low)**2;
-  }
-  const level=Math.sqrt(energy/samples.length);
-  const target=clamp(Math.log1p(Math.max(0,level-.006)*50)/2.3,0,1);
-  const bright=clamp(2*Math.sqrt(high/(energy+1e-9))-.3,0,1);
-  return {open:last?last.open+(target-last.open)*(target>last.open ? .73 : .42):target,
-   bright:last ? last.bright*.45+bright*.55 : bright};
- }
- function speech(t,{open,bright}){
+ function speech(t,{open,round,wide,hiss,accent,level}){
   const s=rig.speech;
   const set=(name,v)=>{const k=rig.names.indexOf(name);if(k>=0)s.weights[k]=v};
   const both=(name,v)=>{set(name+'_l',v);set(name+'_r',v)};
-  const round=open*(1-bright);
-  set('jaw_drop',open*(.60-.29*bright));
-  both('lip_pucker',round*.31);
-  both('lip_stretcher',open*bright*.48);
-  both('lower_lip_depressor',open*.18);
-  both('upper_lip_raiser',open*.10);
-  both('cheek_raiser',open*.09);
-  both('inner_brow_raiser',open*.17);
+  const gain=[.72,1,1.38][intensity];
+  set('jaw_drop',Math.min(.72,gain*(.55*open+.065*level)));
+  both('lip_pucker',gain*round*.39);
+  both('lip_stretcher',gain*(wide*.42+hiss*.18));
+  both('lower_lip_depressor',gain*open*.19);
+  both('upper_lip_raiser',gain*(wide*.10+open*.08));
+  both('lip_pressor',Math.max(0,.10-level)*.8);
+  both('cheek_raiser',gain*(accent*.15+wide*.09));
+  both('inner_brow_raiser',gain*accent*.24);
+  both('outer_brow_raiser',gain*accent*.10);
   const blink=Math.max(0,1-Math.abs((t+.95)%3.1-2.1)/.11);
   both('eyes_closed',blink);
-  const nod=.014*Math.sin(t*4)+.016*open,turn=.036*Math.sin(t*1.8);
-  s.rotation=product([Math.sin(nod),0,0,Math.cos(nod)],[0,Math.sin(turn),0,Math.cos(turn)]);
+  const move=reduced.matches?0:gain;
+  const nod=move*(.008*Math.sin(t*3.1)+.025*accent+.007*open);
+  const turn=move*(.022*Math.sin(t*1.65)+.009*Math.sin(t*2.6));
+  const tilt=move*.012*Math.sin(t*2.15);
+  s.rotation=product(product([Math.sin(nod),0,0,Math.cos(nod)],[0,Math.sin(turn),0,Math.cos(turn)]),
+   [0,0,Math.sin(tilt),Math.cos(tilt)]);
   pose(rig,0,true);
  }
- const quiet={open:0,bright:0};
+ const quiet={open:0,round:0,wide:0,hiss:0,accent:0,level:0};
  function prepareSpeech(){
   rig.speech={weights:new Float32Array(rig.names.length),
    mask:rig.names.map(n=>/^(jaw_|mouth_|lip_(pucker|funneler|pressor|stretcher))/.test(n)?1:0)};
   speech(0,quiet);
  }
  function at(t){
-  const f=(t+.015)*take.rate/1024,i=Math.floor(f),k=f-i;
-  const a=take.frames[i]||quiet,b=take.frames[i+1]||quiet;
-  return {open:a.open+(b.open-a.open)*k,bright:a.bright+(b.bright-a.bright)*k};
+  const f=Math.min(t+take.start+.015,take.end)*take.rate/1024,i=Math.floor(f),k=f-i;
+  const a=take.frames[i]||quiet,b=(i+1)*1024<take.end*take.rate?take.frames[i+1]:quiet;
+  const value={};
+  for(const key of Object.keys(quiet))value[key]=a[key]+(b[key]-a[key])*k;
+  return value;
  }
  async function audio(){
   if(!context||context.state==='closed'){
@@ -109,7 +247,7 @@
    if(length>=rate*.2){
     const buffer=context.createBuffer(1,length,rate);
     buffer.copyToChannel(data.subarray(0,length),0);
-    take={frames,rate,buffer,duration:buffer.duration};
+    replaceTake(buffer,frames);
    }else message=message||'Too short. Try recording for at least a second.';
   }
   capture=null;
@@ -134,7 +272,7 @@
    stream=mic;
    input=ac.createMediaStreamSource(mic);
    processor=new AudioWorkletNode(ac,'portrait-mic',{outputChannelCount:[1]});
-   const rate=ac.sampleRate;
+   const rate=ac.sampleRate,analyse=speechAnalyser(rate);
    if(kind==='record')capture={data:new Float32Array(limit*rate),frames:[],length:0,rate};
    let latest=quiet,elapsed=0,painted=-1;
    ui(kind,kind==='record'?'Recording · tap Stop or wait 10s':'Live mic · no recording or audio feedback');
@@ -143,13 +281,13 @@
     if(token!==id)return;
     if(elapsed===painted){animation=requestAnimationFrame(paint);return}
     painted=elapsed;
-    speech(elapsed,latest);draw();levels(latest.open);
+    speech(elapsed,latest);draw();levels(latest.level);
     timer.textContent=fmt(elapsed);
     animation=requestAnimationFrame(paint);
    }
    processor.port.onmessage=({data})=>{
     if(id!==token)return;
-    latest=features(data,rate,latest);
+    latest=analyse(data);
     elapsed+=data.length/rate;
     if(capture){
      const chunk=data.subarray(0,capture.data.length-capture.length);
@@ -175,25 +313,27 @@
   try{
    const ac=await audio();
    if(token!==id)return;
-   source=ac.createBufferSource();source.buffer=take.buffer;source.connect(ac.destination);
+   source=ac.createBufferSource();source.buffer=selectedAudio();source.connect(ac.destination);
    const start=ac.currentTime;
    source.onended=()=>{if(token===id)stop()};
    source.start(start);
    function paint(){
     if(token!==id)return;
-    const t=Math.min(take.duration,ac.currentTime-start),f=at(t);
-    speech(t,f);draw();levels(f.open);timer.textContent=fmt(t);
+    const t=Math.min(span(),Math.max(0,ac.currentTime-start)),f=at(t);
+    speech(t,f);draw();timer.textContent=fmt(t);
+    $('#cursor').style.left=100*(take.start+t)/take.buffer.duration+'%';
     animation=requestAnimationFrame(paint);
    }
    paint();
   }catch{if(token===id)stop('Playback failed. Try again.')}
  }
  async function save(kind){
-  const id=++token,isGif=kind==='gif',size=isGif?360:640,duration=take?.duration||3;
+  const id=++token,isGif=kind==='gif',size=isGif?360:640,duration=take?span():3;
   const output=document.createElement('canvas');output.width=output.height=size;
   const ctx=output.getContext('2d',{alpha:false,willReadFrequently:isGif});
   const bg=ctx.createRadialGradient(size*.46,size*.35,0,size*.5,size*.5,size*.75);
   bg.addColorStop(0,'#fffefa');bg.addColorStop(1,'#dedfd9');
+  clearShare();
   ui('export',isGif?'Making a silent loop…':'Making your movie…');
   const saved=rig.speech;
   if(!take)rig.speech=null;
@@ -212,14 +352,19 @@
   try{
    if(take&&!isGif)await audio();
    if(token!==id)return;
-   const blob=await Clips[kind]({ctx,render,size,duration,sound:take?.buffer,ac:context});
+   const blob=await Clips[kind]({ctx,render,size,duration,sound:take?selectedAudio():null,ac:context});
    if(token!==id)return;
    const ext=isGif?'gif':blob.type.includes('mp4')?'mp4':'webm';
    const link=document.createElement('a');
    link.href=URL.createObjectURL(blob);link.download='Face-'+(take?'voice':'performance')+'.'+ext;
    document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
-   ui('idle',ext.toUpperCase()+' ready. Check your downloads.');
+   const result=new File([blob],link.download,{type:blob.type.split(';')[0]});
+   if(navigator.share&&navigator.canShare){
+    try{if(navigator.canShare({files:[result]}))shared=result}
+    catch{ /* The download still works when a browser blocks file sharing. */ }
+   }
+   ui('idle',ext.toUpperCase()+(shared?' saved. Share your clip below.':' ready. Check your downloads.'));
   }catch{
    if(token===id)ui('idle',isGif?'GIF failed. Try a shorter clip.':'Movie export failed in this browser. Try GIF.');
   }finally{
@@ -233,6 +378,7 @@
  function closeVoice(){
   if(!open())return;
   cancel();
+  clearShare();
   panel.hidden=true;
   document.body.classList.remove('voice-open');
   $('#talk').setAttribute('aria-expanded',false);
@@ -260,7 +406,7 @@
  $('#liveMic').onclick=()=>listen('live');
  $('#record').onclick=()=>listen('record');
  $('#replay').onclick=replay;
- $('#erase').onclick=()=>{take=null;ui('idle','Recording deleted.')};
+ $('#erase').onclick=()=>{take=previous=null;clearShare();ui('idle','All takes deleted.')};
  $('#gif').onclick=()=>save('gif');
  $('#movie').onclick=()=>save('movie');
  $('#cancelTake').onclick=cancel;

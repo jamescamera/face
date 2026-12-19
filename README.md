@@ -21,11 +21,15 @@ The viewer uses WebGL 2 and has no external dependencies. To run it locally, ser
 Open **GNM Head → Talk** beside the timeline. The browser only asks for microphone access when you tap **Live** or **Record**. Use HTTPS or localhost.
 
 - **Live** moves the mouth as you speak. The microphone is not played through the speakers or saved. Tap Stop to disconnect.
-- **Record** captures up to 10 seconds. Stop early and tap **Replay** to hear your voice with the animation. A new recording replaces the previous one. The bin deletes the take. Audio stays in memory on the device until deleted, replaced or the page is unloaded.
+- **Record** captures up to 10 seconds. Stop early and tap **Replay** to hear your voice with the animation. **Undo** restores the previous recording or import with its trim points. The bin clears both takes. Audio stays in memory on the device until you clear it, replace it or unload the page.
+- **Import** opens a local audio file supported by your browser, up to 60 seconds and 12 MB. Drag the orange handles to trim, or slide the selection to choose another section. Clips can be 0.2 to 10 seconds long. **Trim silence** shortens the selection at both ends. **Reset** restores the first 10 seconds or the full take if shorter.
+- Tap **Natural** to cycle through Big, Subtle and Natural movement. Replay and export use the same cut and expression settings.
 - **Movie** saves the clip with sound. The default is a 640 × 640 WebM with VP8 video and Opus audio. Browsers without the required WebCodecs encoders use their native recorder if available, so the file may be MP4 or WebM.
 - **GIF** saves a silent 360 × 360 loop. With no recording, both export buttons capture three seconds of the fitted performance from the current timeline position.
 
-The face uses loudness and high-frequency energy to approximate speech with jaw, lip and cheek shapes. Blinks and head motion are generated locally. There is no transcription or phoneme recognition. Select an expression before opening Talk to keep its brows and smile. Closing Talk restores the previous pose and playback. Closing the panel, switching model or hiding the page stops microphone access. Movie and GIF exports capture the portrait without the on-screen controls. Voice clips are separate from the GLB download.
+After exporting, **Share** appears if the device supports sharing that file type. It opens the device share sheet. Downloads also work independently.
+
+The face uses changes in loudness and energy across four frequency bands to approximate speech with jaw, lip and cheek shapes. Blinks and head motion are generated locally. There is no transcription or phoneme recognition. Select an expression before opening Talk to keep its brows and smile. Closing Talk restores the previous pose and playback. Closing the panel, switching model or hiding the page stops microphone access. Movie and GIF exports capture the portrait without the on-screen controls. Voice clips are separate from the GLB download.
 
 ## GNM Head fit
 
