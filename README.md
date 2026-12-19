@@ -55,9 +55,9 @@ Lip movement controls the light on the teeth, tongue and gums. The jaw movement 
 
 ## 3D hair
 
-[hair.js](./hair.js) builds a side part, swept fringe, fine strands and curved ends from hand-shaped guides fitted to this portrait. The viewer attaches the hair to the head joint and shades it along the strands. It follows the performance rigidly. Clay and Mesh show the repaired bust without the added hairstyle. The exported GLB uses vertex colours and a standard material so lighting varies between viewers.
+[hair.js](./hair.js) uses hand-shaped guides to form a curved side part, an off-centre crown whorl and tapered ends. A fixed random seed keeps the fine strands in the same positions across reloads and exports. The viewer shades the overall volume and uses a filtered texture for the finer highlights. The hair moves with the head joint during playback. Clay and Mesh show the repaired bust without the added hairstyle. The exported GLB uses vertex colours and a standard material so lighting varies between viewers.
 
-To generate the same model offline, run `node tools/add_hair.cjs Face-Hair.glb` with Node 18 or newer. Choose an unused output path. Run `node tools/check_bust.cjs Face-Hair.glb` to check that the shoulder seam stays closed throughout the recording. Omit the path to test an in-memory export.
+To generate the same model offline, run `node tools/add_hair.cjs Face-Hair.glb` with Node 18 or newer. Choose an unused output path. Run `node tools/check_bust.cjs Face-Hair.glb` to check the exported hair and verify that the shoulder seam stays closed throughout the recording. Omit the path to test an in-memory export.
 
 ## Rebuild the GNM fit
 

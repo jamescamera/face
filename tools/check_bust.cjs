@@ -17,6 +17,22 @@ function read(id){
  const size={SCALAR:1,VEC3:3,VEC4:4,MAT4:16}[a.type];
  return new Type(bytes.buffer,bytes.byteOffset+end+8+v.byteOffset+(a.byteOffset||0),a.count*size);
 }
+// The animated Photo export must keep the groom attached to the head.
+const hairIndex=doc.meshes.findIndex(m=>m.name==='Swept hair');
+assert(hairIndex>=0);
+const hair=doc.meshes[hairIndex].primitives[0];
+const head=doc.nodes.find(n=>n.name==='head');
+assert(head.children.some(i=>doc.nodes[i].mesh===hairIndex));
+const positions=read(hair.attributes.POSITION),normals=read(hair.attributes.NORMAL);
+const indices=read(hair.indices),colours=read(hair.attributes.COLOR_0);
+assert(positions.length>0&&positions.every(Number.isFinite));
+assert.equal(normals.length,positions.length);
+assert.equal(colours.length,positions.length/3*4);
+assert(indices.length>0&&indices.length%3===0&&indices.every(i=>3*i<positions.length));
+for(let k=0;k<normals.length;k+=3){
+ assert(Math.abs(Math.hypot(normals[k],normals[k+1],normals[k+2])-1)<1e-5);
+}
+console.log('Hair attached to head with',indices.length/3,'triangles.');
 const skin=doc.meshes[0].primitives.find(p=>doc.materials[p.material].name==='Skin');
 const base=doc.meshes.find(m=>m.name==='Bust base').primitives[0];
 const neck=doc.nodes.findIndex(n=>n.name==='neck');

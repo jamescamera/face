@@ -23,12 +23,12 @@ function portraitHair(){
  function back(a){
   const c=Math.cos(a),s=Math.sin(a),side=Math.abs(c);
   const twist=sin(9*a),flick=Math.pow(side,4);
-  const endY=-82-12*s+6*twist+3*cos(21*a);
-  return [[10,116,-16],[9+37*c,143-6*s,-20-39*s],
+  const endY=-79-11*s+5*twist+4*cos(21*a);
+  return [[6,132,-25],[6+37*c,144-7*s,-22-39*s],
    [71*c,121-15*s,-22-68*s],[84*c,78-11*s,-27-82*s],
    [83*c+5*twist,36,-32-79*s],[82*c-5*twist,3,-30-74*s+4*twist],
    [76*c-6*twist,-26,-23-70*s+6*twist],[75*c+4*twist,-49,-16-66*s],
-   [78*c+4*twist,endY+12,-10-71*s-6*twist],[c*(84+10*flick)+3*twist,endY+14*flick,-5-88*s]];
+   [76*c+3*twist,endY+10,-12-66*s-5*twist],[c*(83+10*flick)+5*twist,endY+12*flick,-8-80*s]];
  }
  let seed=414;
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -46,16 +46,26 @@ function portraitHair(){
   });
  }
  const vertices=[],indices=[];
+ // Turn the roots around an off-centre whorl, fading the twist out
+ // before it reaches the forehead or the ears. Work in millimetres.
+ function groom([x,y,z]){
+  const dx=x-6,dz=z+28;
+  const crown=Math.max(0,Math.min(1,(y-93)/36));
+  const angle=1.04*Math.exp(-(dx*dx+dz*dz)/1500)*crown;
+  const c=cos(angle),s=sin(angle);
+  const bend=3.2*sin(z*.058+.6)*Math.exp(-dx*dx/880)*crown;
+  return [6+dx*c-dz*s+bend,y,-28+dx*s+dz*c];
+ }
  // Flattened tapered sections carry their own tangent for directional sheen.
  function lock(path,width,shade,fine){
-  const steps=(path.length-1)*(fine?2:4),sides=fine?3:8;
+  const steps=(path.length-1)*(fine?2:4),sides=fine?3:6;
   const stride=fine?sides:sides+1;
-  const length=(width<2 ? .82+.18*random() : .91+.09*random()),phase=6.28*random();
+  const length=(width<2 ? .81+.19*random() : .86+.14*random()),phase=6.28*random();
   const centres=[];
   for(let i=0;i<=steps;i++){
    const t=i/steps,p=curve(path,t*length);
-   const wave=(fine?2.3:2.1)*sin(phase+t*13)*sin(PI*t);
-   centres.push([p[0]+wave,p[1],p[2]+wave*.65]);
+   const wave=(fine?1.4:2.5)*sin(phase+t*11)*sin(PI*t);
+   centres.push(groom([p[0]+wave,p[1],p[2]+wave*.65]));
   }
   let axis;
   for(let i=0;i<=steps;i++){
@@ -64,13 +74,17 @@ function portraitHair(){
    if(!axis)axis=unit(cross(tangent,[p[0],p[1]-45,p[2]-10]));
    const up=unit(cross(axis,tangent));
    axis=unit(cross(tangent,up));
-   const r=width*(.002+Math.min(1,.28+4*t)*Math.pow(1-t*t,.71));
+   const taper=fine?1-t*t:Math.pow(1-t*t*t,1.72);
+   const r=width*(.003+Math.min(1,.26+4*t)*taper);
    const idx=vertices.length/11;
    for(let j=0;j<stride;j++){
     const a=2*PI*j/sides,x=cos(a),y=sin(a),flat=fine ? .88 : .57;
     for(let k=0;k<3;k++)vertices.push(.001*(p[k]+r*(x*axis[k]+flat*y*up[k])));
     for(let k=0;k<3;k++)vertices.push(x*flat*axis[k]+y*up[k]);
-    vertices.push((fine?0:j/sides),shade*(.50+.50*Math.min(1,t*3)),...tangent);
+    // A full turn samples one repeat of the strand texture. A small
+    // shift along the length keeps the fibres from running in parallel.
+    const u=1+phase+j/sides+.016*sin(t*10+phase);
+    vertices.push(fine?-1:u,shade*(.38+.62*Math.min(1,t*3.7)),...tangent);
     if(i&&j<sides){
      const u=idx+j,v=idx+(j+1)%stride;
      indices.push(u-stride,u,v-stride,u,v,v-stride);
@@ -79,13 +93,20 @@ function portraitHair(){
   }
  }
  function bunch(path,width){
-  const variation=.6+width*.30;
-  const guide=path.map((p,i)=>p.map(v=>v+jitter()*variation*(i===path.length-1?2:1)));
-  lock(guide,width,.68+.58*random(),false);
-  for(let k=0;k<4;k++){
+  const variation=.54+width*.24;
+  const guide=path.map((p,i)=>p.map(v=>v+jitter()*variation*(i===path.length-1?2.35:1)));
+  lock(guide,width,.76+.46*random(),false);
+  for(let k=0;k<3;k++){
    const delta=[jitter(),jitter(),jitter()];
-   const strand=guide.map((p,i)=>p.map((v,j)=>v+width*delta[j]*(i===0 ? .12 : .87)+jitter()*(width*.32)));
-   lock(strand,.12+random()*.32,.75+random()*1.4,true);
+   // Let a few individual hairs lift off the top of each lock, then
+   // settle into it again before the tip.
+   const strand=guide.map((p,i)=>{
+    const t=i/(guide.length-1);
+    const lift=k===0?sin(PI*t)*Math.min(4.8,width*.88):0;
+    const out=unit([p[0],Math.max(0,p[1]-45),p[2]]);
+    return p.map((v,j)=>v+out[j]*lift+width*delta[j]*(i===0 ? .12 : .82)+jitter()*(width*.10));
+   });
+   lock(strand,.09+random()*.16,.89+random()*.96,true);
   }
  }
  function sweep(guides,count,width){
@@ -94,14 +115,14 @@ function portraitHair(){
    bunch(guides[k].map((p,j)=>mix(p,guides[k+1][j],f-k)),width*(.57+.64*random()));
   }
  }
- for(let i=0;i<90;i++)bunch(back(PI*(i+random())/90),5+5*random());
+ for(let i=0;i<118;i++)bunch(back(PI*(i+random())/118),4+4*random());
  // Fill the underside at the nape, shortening the inner layer towards the neck.
- for(let i=0;i<36;i++){
-  const path=back(PI*(i+random())/36);
+ for(let i=0;i<28;i++){
+  const path=back(PI*(i+random())/28);
   bunch(path.map(([x,y,z],j)=>[x*.88,y-6,z+Math.min(23,j*3)]),8);
  }
- sweep(fringe,65,6.6);
- sweep(part,48,6.5);
+ sweep(fringe,87,5.1);
+ sweep(part,68,5.0);
  // A few separated forelocks break the silhouette below the main sweep.
  sweep([
   [[25,113,78],[21,127,91],[4,124,103],[-21,109,108],[-34,88,110],[-37,62,107]],
@@ -169,19 +190,47 @@ function portraitHair(){
   [[46,96,70],[55,95,84],[63,81,78],[67,67,71],[69,51,62],[71,36,52],[69,27,44]],
   [[49,96,62],[58,97,76],[65,80,68],[71,66,61],[73,49,52],[72,33,42],[70,21,36]]
  ],13,2.8);
- // Follow the curved crown from the part into the back layers. Start
- // beneath the existing locks so their cut ends stay inside the hairstyle.
+ // Build a low, continuous layer under the part. The higher strands
+ // lift from alternating sides of this line and flow into longer locks.
  sweep([
-  [[-27,127,-13],[-14,141,-14],[2,145,-21],[18,140,-33],[30,127,-49],[38,108,-72],[41,86,-90]],
-  [[-27,119,-39],[-17,135,-40],[0,139,-46],[11,132,-59],[16,117,-73],[17,102,-88],[20,79,-99]],
-  [[-48,114,-28],[-36,132,-34],[-20,139,-42],[-13,132,-60],[-14,118,-76],[-25,94,-87],[-32,71,-92]]
- ],22,4.4);
+  [[10,123,-26],[8,138,-21],[6,143,-6],[8,145,16],[12,142,37],[17,137,55],[22,121,78]],
+  [[6,122,-28],[4,137,-23],[1,141,-4],[2,144,14],[6,142,38],[12,134,56],[18,119,77]]
+ ],9,4);
+ const left=[
+  [[8,133,-29],[3,144,-31],[-15,144,-34],[-34,138,-39],[-51,126,-49],[-68,103,-56],[-74,80,-56]],
+  [[12,136,-3],[3,149,0],[-20,153,5],[-49,142,6],[-68,122,4],[-83,95,-1],[-86,68,-15]],
+  [[16,133,35],[6,148,39],[-20,152,46],[-46,140,50],[-68,116,48],[-79,89,39],[-82,62,36]],
+  [[23,119,68],[14,136,72],[-6,140,84],[-34,129,87],[-58,108,80],[-69,83,68],[-75,56,52]]
+ ];
+ const right=[
+  [[5,132,-28],[14,142,-29],[32,143,-32],[52,132,-39],[68,112,-46],[76,91,-49],[77,65,-52]],
+  [[9,135,-3],[19,147,-1],[41,146,4],[63,134,4],[78,113,-1],[85,85,-9],[83,57,-21]],
+  [[16,133,35],[27,143,40],[48,141,44],[65,125,43],[78,103,39],[83,81,32],[79,53,23]],
+  [[22,117,70],[34,130,76],[47,126,80],[60,113,77],[70,90,65],[75,71,52],[73,48,43]]
+ ];
+ sweep(left,34,3.4);
+ sweep(right,31,3.4);
+ // Bridge the temple from behind the fringe to the top of the ear.
  sweep([
-  [[-12,131,-34],[0,143,-30],[13,146,-23],[24,144,-13],[40,136,-5],[59,119,-3]],
-  [[-14,136,-8],[2,146,-7],[17,148,2],[28,145,14],[44,138,23],[58,116,21]],
-  [[-15,132,12],[-1,145,17],[14,145,24],[24,143,36],[37,136,44],[53,116,45]],
-  [[-7,130,33],[0,140,42],[13,142,49],[23,138,56],[38,129,62],[51,106,61]]
- ],29,3.7);
+  [[47,91,58],[61,92,72],[68,78,66],[72,57,58],[72,38,48],[68,21,41],[68,6,36]],
+  [[53,92,40],[66,91,60],[73,75,56],[77,58,48],[77,41,41],[76,21,31],[72,9,28]]
+ ],12,3.4);
+ // Feather the front edge where the part fans out over the forehead.
+ sweep([
+  [[21,109,80],[19,121,91],[10,129,95],[-9,129,97],[-30,119,97],[-45,105,89]],
+  [[25,110,79],[25,123,86],[17,131,88],[-4,134,93],[-26,124,92],[-46,108,85]]
+ ],6,2.1);
+ wisps([[19,111,89],[13,121,98],[1,125,101],[-17,121,101],[-35,112,94],[-50,97,89]],
+       [[26,111,86],[22,119,92],[15,129,93],[-2,133,96],[-25,124,99],[-45,103,92]],38,2.5,.25);
+ wisps([[19,110,88],[25,121,94],[35,118,95],[45,107,91],[57,87,82]],
+       [[28,110,82],[34,119,90],[43,118,86],[55,111,80],[65,90,69]],26,2.1,.2);
+ // Looser, overlapping strands at the crown soften the line of the part.
+ for(const group of [left,right]){
+  for(let k=0;k<group.length-1;k++){
+   const raised=path=>path.map(([x,y,z],i)=>[x,y+[0,3,5,6,3,0,0][i],z]);
+   wisps(raised(group[k]),raised(group[k+1]),16,3,.2);
+  }
+ }
  return {vertices:new Float32Array(vertices),indices:new Uint32Array(indices)};
 }
 

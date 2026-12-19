@@ -37,12 +37,14 @@ function setup(){
  void main(){
  vec3 point=p;
  normal=turn(n);tex=uv;
- strand=vec3(0.);
+ strand=vec3(0.);bindPoint=rest;
  if(surface==9){point=(neck*vec4(p,1.)).xyz;normal=turn(mat3(neck)*n);}
  else if(surface==4){
   point=(head*vec4(p,1.)).xyz;
   normal=turn(mat3(head)*n);
   strand=turn(mat3(head)*rest);
+  // Use the overall volume for broad light and individual strands for glints.
+  bindPoint=turn(mat3(head)*normalize(vec3(p.x*1.4,max(p.y-.047,-.038),p.z)));
  }
  // Bind-space coordinates follow the eye through both joint rotations.
  vec3 centre=rest.x>0.?eyeL:eyeR;
@@ -51,7 +53,6 @@ function setup(){
  cornea=turn(delta);
  socket=(transpose(mat3(head))*delta).xy/.0056;
  local=transpose(mat3(head))*(point-head[3].xyz);
- bindPoint=rest;
  lowerTooth=step(.001,-jaw);
  vec3 pos=turn(point-vec3(0.,.023,0.))+vec3(0.,.023+camera.w,0.);
  position=pos;
@@ -143,17 +144,21 @@ function setup(){
    col+=vec3(.014,.009,.007)*exp(-dot(orbit,orbit))*skin;
  }else if(surface==4){
    vec3 T=normalize(strand);
-   float h=dot(T,H);
-   float shine=exp(-36.*(h-.12)*(h-.12));
-   float soft=exp(-12.*(h+.26)*(h+.26));
-   float u=tex.x+.045*tex.y;
-   // Reduce strand contrast when a lock is too narrow to resolve.
-   float detail=1.-smoothstep(.012,.14,fwidth(u));
-   float grain=1.+detail*(.12*sin(u*37.7)+.11*sin(u*69.12)+.14*sin(u*113.1)+.08*sin(u*276.46));
-   float light=(.33+.51*key+.14*fill+.20*N.y);
-   col=vec3(.055,.037,.024)*light*tex.y*grain;
-   col+=vec3(.031,.023,.017)*(shine+.42*soft)*(.12+.88*key)*tex.y*grain;
-   col+=vec3(.047,.031,.023)*rim;
+   vec3 bulk=normalize(bindPoint);
+   float sun=max(0.,dot(bulk,L));
+   float light=.33+.41*sun+.22*key+.11*fill+.13*bulk.y;
+   // The texture runs across a lock. Mipmaps merge fine fibres as they
+   // approach a pixel in width, including during rotation and GIF export.
+   vec2 fibre=C.rg-.5;
+   if(tex.x<0.)fibre=vec2(.04,0.);
+   float h=dot(T,H)+.16*fibre.g;
+   float shine=exp(-54.*(h-.09)*(h-.09));
+   float soft=exp(-14.*(h+.24)*(h+.24));
+   float edge=pow(max(0.,dot(bulk,normalize(vec3(.7,.33,-.6)))),3.);
+   vec3 pigment=vec3(.052,.034,.022)*(1.+1.48*fibre.r);
+   vec3 glossHair=vec3(.037,.032,.028)*shine+vec3(.017,.009,.005)*soft;
+   col=(pigment*light+glossHair*(.13+.64*sun+.23*key)*(1.+1.52*fibre.r)
+       +vec3(.041,.028,.018)*(.78*edge+.22*rim))*tex.y;
  }else if(surface==9){
    col=vec3(.0045,.0038,.0065)*(.58+.45*key+.12*fill)+.004*rim;
  }else if(surface>=2){
@@ -191,6 +196,21 @@ function setup(){
  }`);
  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);
  gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
+}
+// A repeatable strip of pigment and highlight offsets shared by every lock.
+function fibreTexture(){
+ const pixels=new Uint8Array(96*2);
+ let seed=1739;
+ for(let i=0;i<pixels.length;i++){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  pixels[i]=seed>>>24;
+ }
+ const t=gl.createTexture();
+ gl.bindTexture(gl.TEXTURE_2D,t);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,96,1,0,gl.RG,gl.UNSIGNED_BYTE,pixels);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ return t;
 }
 async function texture(blob){
  const t=gl.createTexture(),im=blob?await createImageBitmap(blob):null;
@@ -330,7 +350,7 @@ async function parse(bytes,target,detail){
    gl.vertexAttribPointer(slot,size,gl.FLOAT,false,44,offset*4);gl.enableVertexAttribArray(slot);
   }
   buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
-  rig.hair={vao,count:indices.length};
+  rig.hair={vao,count:indices.length,tex:fibreTexture()};
   rig.lids=new Float32Array(4);
   rig.lashes=createLashes(rig);
   // Keep the original model available in Clay and Mesh.
@@ -549,6 +569,7 @@ function draw(exportSize=0,sticker=false){
  }
  if(rig?.hair&&mode===0){
   gl.uniform1i(loc('surface'),4);
+  gl.bindTexture(gl.TEXTURE_2D,rig.hair.tex);
   gl.bindVertexArray(rig.hair.vao);
   gl.drawElements(gl.TRIANGLES,rig.hair.count,gl.UNSIGNED_INT,0);
   gl.uniform1i(loc('surface'),6);
