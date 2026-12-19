@@ -17,7 +17,7 @@ function setup(){
  layout(location=4) in float jaw;
  uniform vec4 camera;
  uniform highp int surface;
- uniform mat4 head;
+ uniform mat4 head,neck;
  out vec3 strand;
  uniform vec3 eyeL,eyeR;
  out vec3 eye,cornea;
@@ -38,7 +38,8 @@ function setup(){
  vec3 point=p;
  normal=turn(n);tex=uv;
  strand=vec3(0.);
- if(surface==4){
+ if(surface==9){point=(neck*vec4(p,1.)).xyz;normal=turn(mat3(neck)*n);}
+ else if(surface==4){
   point=(head*vec4(p,1.)).xyz;
   normal=turn(mat3(head)*n);
   strand=turn(mat3(head)*rest);
@@ -153,6 +154,8 @@ function setup(){
    col=vec3(.055,.037,.024)*light*tex.y*grain;
    col+=vec3(.031,.023,.017)*(shine+.42*soft)*(.12+.88*key)*tex.y*grain;
    col+=vec3(.047,.031,.023)*rim;
+ }else if(surface==9){
+   col=vec3(.0045,.0038,.0065)*(.58+.45*key+.12*fill)+.004*rim;
  }else if(surface>=2){
    // Light entering the mouth falls off towards the corners and throat.
    vec3 mm=local*1000.;
@@ -249,6 +252,19 @@ async function parse(bytes,target,detail){
     rig.duration=Math.max(...rig.channels.map(c=>c.times[c.times.length-1]));
     rig.fps=(doc.extras&&doc.extras.fps)||rig.channels[0].times.length/rig.duration;
    }
+   // The final turn has a sustained partial blink in the fitted data.
+   // Blend just the eyelids towards the two reliable surrounding samples.
+   // Manual expressions, winks and speech use independent morph targets.
+   for(let f=33;f<40;f++){
+    const t=(f-32)/8,w=[.36,.87,.92,.85,.72,.54,.29][f-33];
+    const frame=rig.targets[f];
+    for(let k=0;k<base.length;k+=3){
+     const dx=(Math.abs(base[k])-.031)/.023,dy=(base[k+1]-.035)/.018;
+     const a=w*clamp((1-dx*dx-dy*dy)*1.65,0,1)*clamp((base[k+2]-.085)/.015,0,1);
+     if(!a)continue;
+     for(let j=k;j<k+3;j++)frame[j]+=a*((1-t)*rig.targets[32][j]+t*rig.targets[40][j]-frame[j]);
+    }
+   }
    // Smooth normals across duplicate vertices created by the UV unwrap.
    rig.seams=[];
    const seen=new Map();
@@ -262,6 +278,8 @@ async function parse(bytes,target,detail){
     const j=rig.nodes.indexOf(node)*16;
     return [-rig.ibm[j+12],-rig.ibm[j+13],-rig.ibm[j+14]];
    });
+   rig.neckJoint=rig.nodes.findIndex(n=>doc.nodes[n].name==='neck');
+   rig.cap=repairBust(base,rig.jw,rig.indices[mesh.primitives.findIndex(p=>doc.materials[p.material].name==='Skin')],rig.joints);
    rig.headJoint=rig.nodes.findIndex(n=>doc.nodes[n].name==='head');
    target.rigs.push(rig);
   }
@@ -296,6 +314,15 @@ async function parse(bytes,target,detail){
  });
  const rig=target.rigs[0];
  if(rig&&rig.headJoint>=0&&typeof portraitHair==='function'){
+  const cap=rig.cap,baseVAO=gl.createVertexArray();
+  gl.bindVertexArray(baseVAO);
+  [cap.positions,cap.normals].forEach((array,i)=>{
+   buffer(gl.ARRAY_BUFFER,array);
+   gl.vertexAttribPointer(i,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(i);
+  });
+  target.parts.push({vao:baseVAO,idx:{count:cap.indices.length,componentType:gl.UNSIGNED_SHORT},
+   indices:cap.indices,triangles:buffer(gl.ELEMENT_ARRAY_BUFFER,cap.indices),
+   surface:9,tex:white,values:[1,1,1,1]});
   const {vertices,indices}=portraitHair();
   const vao=gl.createVertexArray();gl.bindVertexArray(vao);
   buffer(gl.ARRAY_BUFFER,vertices);
@@ -427,7 +454,7 @@ function pose(rig,time,neutral=false){
  if(rig.joints){
   const world=[];const get=n=>world[n]||(world[n]=rig.parent[n]<0?trs(local[n].t,local[n].r):mul(get(rig.parent[n]),trs(local[n].t,local[n].r)));
   const skin=rig.nodes.map((n,j)=>mul(get(n),rig.ibm.subarray(j*16,j*16+16)));
-  rig.head=skin[rig.headJoint];
+  rig.head=skin[rig.headJoint];rig.neck=skin[rig.neckJoint];
   const J=rig.joints,W=rig.jw,m=new Float32Array(12);
   for(let v=0;v<pos.length/3;v++){
    m.fill(0);
@@ -483,7 +510,7 @@ function draw(exportSize=0,sticker=false){
  const rig=current.rigs[0];
  const z=Math.min(w*(rig ? 4.27 : 3.72),h*(rig ? 3.12 : 3.37));
  if(rig){
-  gl.uniformMatrix4fv(loc('head'),false,rig.head);
+  gl.uniformMatrix4fv(loc('head'),false,rig.head);gl.uniformMatrix4fv(loc('neck'),false,rig.neck);
   gl.uniform3fv(loc('eyeL'),rig.centres[0]);
   gl.uniform3fv(loc('eyeR'),rig.centres[1]);
   if(rig.lids){
@@ -507,6 +534,7 @@ function draw(exportSize=0,sticker=false){
  if(mode===2){
  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.uniform1i(loc('mode'),3);
  for(const part of parts){
+ gl.uniform1i(loc('surface'),part.surface===9?9:0);
  gl.bindVertexArray(part.vao);gl.bindTexture(gl.TEXTURE_2D,part.tex);
  gl.drawElements(gl.TRIANGLES,part.idx.count,part.idx.componentType,0)
  }
@@ -657,7 +685,7 @@ async function show(name){
   try{
    // Rapid model switches share one fetch and cannot replace a later selection.
    if(!m.pending){
-    const detail=m===models.gnm&&fetch('skin-detail.jpg').then(async r=>r.ok?new Uint8Array(await r.arrayBuffer()):null).catch(()=>null);
+    const detail=m===models.gnm&&fetch('skin-detail.jpg?v=2').then(async r=>r.ok?new Uint8Array(await r.arrayBuffer()):null).catch(()=>null);
     m.pending=fetchModel(m).then(bytes=>parse(bytes,m,detail)).finally(()=>{m.pending=null});
    }
    await m.pending;

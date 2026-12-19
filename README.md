@@ -43,7 +43,9 @@ The same video was fitted with Google's [GNM Head](https://github.com/google/gnm
 
 ## Photo model
 
-Photo mode adds a small amount of depth around the moustache and rounds the chin on the GNM mesh. The fitted changes affect the resting skin surface before facial expressions and joint animation. The original GNM file remains available in Clay and Mesh.
+Photo mode adds a small amount of depth around the moustache and rounds the chin on the GNM mesh. The fitted changes affect the resting skin surface before facial expressions and joint animation. All three GNM views use a smoothed neck and a closed base that follows the shoulders. The Photo GLB includes these repairs and the extra hair across the crown. The original GNM file remains available to download in Clay and Mesh.
+
+During the last turn, the viewer blends the eyelids towards their positions in neighbouring frames to correct a prolonged squint. This affects playback and rendered images and clips. Manual blinks and the animation tracks in both GLBs stay unchanged.
 
 The 2048 × 2048 [skin map](./skin-detail.jpg) combines the multi-view texture with fine detail from a registered frontal frame of the original video. It includes additional hand-directed strands on the brows, lashes and moustache. The viewer falls back to the embedded texture if the detail map is unavailable. Both the Photo download and the command-line exporter include the refined geometry, skin texture and hair.
 
@@ -53,9 +55,9 @@ Lip movement controls the light on the teeth, tongue and gums. The jaw movement 
 
 ## 3D hair
 
-[hair.js](./hair.js) builds a side part, swept fringe, fine strands and curved ends from hand-shaped guides fitted to this portrait. The viewer attaches the hair to the head joint and shades it along the strands. It follows the performance rigidly. Clay and Mesh show the original fitted geometry. The exported GLB uses vertex colours and a standard material so lighting varies between viewers.
+[hair.js](./hair.js) builds a side part, swept fringe, fine strands and curved ends from hand-shaped guides fitted to this portrait. The viewer attaches the hair to the head joint and shades it along the strands. It follows the performance rigidly. Clay and Mesh show the repaired bust without the added hairstyle. The exported GLB uses vertex colours and a standard material so lighting varies between viewers.
 
-To generate the same model offline, run `node tools/add_hair.cjs Face-Hair.glb` with Node 18 or newer. Choose an unused output path.
+To generate the same model offline, run `node tools/add_hair.cjs Face-Hair.glb` with Node 18 or newer. Choose an unused output path. Run `node tools/check_bust.cjs Face-Hair.glb` to check that the shoulder seam stays closed throughout the recording. Omit the path to test an in-memory export.
 
 ## Rebuild the GNM fit
 

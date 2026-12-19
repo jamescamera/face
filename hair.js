@@ -1,4 +1,5 @@
 'use strict';
+const fixBust=typeof module!=='undefined'?require('./bust.js').repairBust:repairBust;
 
 // Guides in millimetres, relative to this portrait's GNM bind pose.
 // Each row follows one lock from inside the scalp out to its free end.
@@ -22,12 +23,12 @@ function portraitHair(){
  function back(a){
   const c=Math.cos(a),s=Math.sin(a),side=Math.abs(c);
   const twist=sin(9*a),flick=Math.pow(side,4);
-  const endY=-84-16*s+9*twist+4*cos(21*a);
+  const endY=-82-12*s+6*twist+3*cos(21*a);
   return [[10,116,-16],[9+37*c,143-6*s,-20-39*s],
    [71*c,121-15*s,-22-68*s],[84*c,78-11*s,-27-82*s],
    [83*c+5*twist,36,-32-79*s],[82*c-5*twist,3,-30-74*s+4*twist],
    [76*c-6*twist,-26,-23-70*s+6*twist],[75*c+4*twist,-49,-16-66*s],
-   [83*c+6*twist,endY+8,-10-71*s-6*twist],[c*(87+19*flick)+3*twist,endY+15*flick,-5-88*s]];
+   [78*c+4*twist,endY+12,-10-71*s-6*twist],[c*(84+10*flick)+3*twist,endY+14*flick,-5-88*s]];
  }
  let seed=414;
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -63,7 +64,7 @@ function portraitHair(){
    if(!axis)axis=unit(cross(tangent,[p[0],p[1]-45,p[2]-10]));
    const up=unit(cross(axis,tangent));
    axis=unit(cross(tangent,up));
-   const r=width*(.01+Math.min(1,.28+4*t)*Math.pow(1-t*t,.71));
+   const r=width*(.002+Math.min(1,.28+4*t)*Math.pow(1-t*t,.71));
    const idx=vertices.length/11;
    for(let j=0;j<stride;j++){
     const a=2*PI*j/sides,x=cos(a),y=sin(a),flat=fine ? .88 : .57;
@@ -168,6 +169,19 @@ function portraitHair(){
   [[46,96,70],[55,95,84],[63,81,78],[67,67,71],[69,51,62],[71,36,52],[69,27,44]],
   [[49,96,62],[58,97,76],[65,80,68],[71,66,61],[73,49,52],[72,33,42],[70,21,36]]
  ],13,2.8);
+ // Follow the curved crown from the part into the back layers. Start
+ // beneath the existing locks so their cut ends stay inside the hairstyle.
+ sweep([
+  [[-27,127,-13],[-14,141,-14],[2,145,-21],[18,140,-33],[30,127,-49],[38,108,-72],[41,86,-90]],
+  [[-27,119,-39],[-17,135,-40],[0,139,-46],[11,132,-59],[16,117,-73],[17,102,-88],[20,79,-99]],
+  [[-48,114,-28],[-36,132,-34],[-20,139,-42],[-13,132,-60],[-14,118,-76],[-25,94,-87],[-32,71,-92]]
+ ],22,4.4);
+ sweep([
+  [[-12,131,-34],[0,143,-30],[13,146,-23],[24,144,-13],[40,136,-5],[59,119,-3]],
+  [[-14,136,-8],[2,146,-7],[17,148,2],[28,145,14],[44,138,23],[58,116,21]],
+  [[-15,132,12],[-1,145,17],[14,145,24],[24,143,36],[37,136,44],[53,116,45]],
+  [[-7,130,33],[0,140,42],[13,142,49],[23,138,56],[38,129,62],[51,106,61]]
+ ],29,3.7);
  return {vertices:new Float32Array(vertices),indices:new Uint32Array(indices)};
 }
 
@@ -204,7 +218,7 @@ function portraitNormals(pos,triangles,original){
  const result=original.slice();
  for(let k=0;k<n.length;k+=3){
   const length=Math.hypot(n[k],n[k+1],n[k+2]);
-  if(length&&pos[k+1]<0&&pos[k+2]>.06)for(let j=0;j<3;j++)result[k+j]=n[k+j]/length;
+  if(length&&((pos[k+1]<0&&pos[k+2]>.06)||(pos[k+1]<-.015&&pos[k+1]>-.116&&pos[k+2]<.01)))for(let j=0;j<3;j++)result[k+j]=n[k+j]/length;
  }
  return result;
 }
@@ -244,12 +258,28 @@ function hairGLB(input,{vertices,indices},detail){
   };
   const skin=data(face.indices,Uint32Array,1);
   const fitted=portraitShape(data(attr.POSITION,Float32Array,3),skin);
+  const weights=data(attr.WEIGHTS_0,Float32Array,4).slice();
+  const cap=fixBust(fitted,weights,skin,data(attr.JOINTS_0,Uint8Array,4));
   const normals=portraitNormals(fitted,skin,data(attr.NORMAL,Float32Array,3));
-  for(const [id,values] of [[attr.POSITION,fitted],[attr.NORMAL,normals]]){
+  for(const [id,values] of [[attr.POSITION,fitted],[attr.NORMAL,normals],[attr.WEIGHTS_0,weights]]){
    const bv=doc.bufferViews[doc.accessors[id].bufferView];
    bv.byteOffset=size;
    blocks.push(values);size+=values.byteLength;
   }
+  // Place the underside in the neck's bind frame, like the hair on the head.
+  const neck=doc.nodes.findIndex(n=>n.name==='neck');
+  const neckOffset=(doc.bufferViews[ibm.bufferView].byteOffset||0)+(ibm.byteOffset||0)+doc.skins[0].joints.indexOf(neck)*64;
+  const matrix=Array.from({length:16},(_,i)=>view.getFloat32(neckOffset+i*4,true));
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  cap.positions.forEach((v,k)=>{min[k%3]=Math.min(min[k%3],v);max[k%3]=Math.max(max[k%3],v)});
+  const count=cap.positions.length/3;
+  const attributes={POSITION:append(cap.positions,34962,'VEC3',5126,count,{min,max}),
+   NORMAL:append(cap.normals,34962,'VEC3',5126,count)};
+  const material=doc.materials.push({name:'Bust underside',doubleSided:true,
+   pbrMetallicRoughness:{baseColorFactor:[.006,.005,.008,1],metallicFactor:0,roughnessFactor:.86}})-1;
+  const mesh=doc.meshes.push({name:'Bust base',primitives:[{attributes,material,
+   indices:append(new Uint32Array(cap.indices),34963,'SCALAR',5125,cap.indices.length)}]})-1;
+  doc.nodes[neck].children.push(doc.nodes.push({name:'Bust base',mesh,matrix})-1);
   if(detail){
    const image=doc.images[doc.textures[doc.materials[face.material].pbrMetallicRoughness.baseColorTexture.index].source];
    const bv=doc.bufferViews[image.bufferView];
