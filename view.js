@@ -19,7 +19,8 @@ function setup(){
  uniform mat4 head;
  out vec3 strand;
  uniform vec3 eyeL,eyeR;
- out vec3 eye;
+ out vec3 eye,cornea;
+ out vec2 socket;
  out float depthInMouth;
  uniform vec2 frame;
  centroid out vec2 tex;
@@ -40,7 +41,11 @@ function setup(){
   strand=turn(mat3(head)*rest);
  }
  // Bind-space coordinates follow the eye through both joint rotations.
- eye=(rest-(rest.x>0.?eyeL:eyeR))/.0054;
+ vec3 centre=rest.x>0.?eyeL:eyeR;
+ eye=(rest-centre)/.0056;
+ vec3 delta=point-(head*vec4(centre,1.)).xyz;
+ cornea=turn(delta);
+ socket=(transpose(mat3(head))*delta).xy/.0056;
  depthInMouth=smoothstep(.080,.121,rest.z);
  vec3 pos=turn(point-vec3(0.,.023,0.))+vec3(0.,.023+camera.w,0.);
  position=pos;
@@ -53,7 +58,8 @@ function setup(){
  uniform int mode;
  uniform vec4 mat;
  uniform highp int surface;
- in vec3 eye;
+ in vec3 eye,cornea;
+ in vec2 socket;
  in float depthInMouth;
  in vec3 strand;
  centroid in vec2 tex;
@@ -72,18 +78,46 @@ function setup(){
  vec3 col=base*(.58+.44*key+.17*fill+.10*N.y)+vec3(.95,.9,.82)*(.059*rim+.013*fres)+(.012*gloss*(1.-mat.a));
  // The fitted mesh ships with flat-colour eyes and mouth interiors.
  if(surface==1){
-   float radius=length(eye.xy);
-   float angle=atan(eye.y,eye.x);
-   float fibres=.5+.24*sin(49.*angle+2.*radius)+.13*sin(81.*angle-radius);
-   vec3 iris=mix(vec3(.029,.014,.009),vec3(.135,.076,.035),fibres);
-   iris*=1.-.78*smoothstep(.80,1.08,radius);
-   iris=mix(vec3(.006,.004,.004),iris,smoothstep(.43,.50,radius));
-   vec3 sclera=vec3(.59,.51,.46)*(.48+.42*key);
-   col=mix(iris,sclera,smoothstep(1.02,1.13,radius));
-   // Falloff under the upper lid and into the inner and outer corners.
-   col*=mix(.96,.38,smoothstep(-.36,.74,eye.y))*(1.-.62*smoothstep(1.2,2.4,radius));
-   vec2 catchlight=eye.xy-vec2(-.34,.31);
-   col+=vec3(.55,.53,.49)*(1.-smoothstep(.055,.175,length(catchlight)));
+   float r=length(eye.xy);
+   float theta=atan(eye.y,eye.x+1e-7);
+   float detail=1.-smoothstep(.04,.23,fwidth(r));
+   float fibre=sin(57.*theta+3.*r)+.56*sin(91.*theta-7.*r)+.4*sin(128.*theta+6.*r);
+   vec3 iris=mix(vec3(.046,.021,.011),vec3(.018,.011,.009),smoothstep(.44,.97,r));
+   iris*=1.+.16*detail*fibre;
+   iris*=1.-.6*smoothstep(.82,1.,r);
+   iris=mix(vec3(.003,.002,.002),iris,smoothstep(.44,.5,r));
+   vec3 sphere=normalize(cornea);
+   float corner=smoothstep(1.,2.16,abs(socket.x));
+   float lid=smoothstep(-.34,.77,socket.y+.13*socket.x*socket.x);
+   vec3 white=mix(vec3(.36,.282,.25),vec3(.35,.155,.13),corner);
+   white*=.4+.46*max(0.,dot(sphere,L));
+   col=mix(iris,white,smoothstep(.98,1.09,r));
+   col*=(1.-.68*lid)*(1.-.52*corner);
+   // The softbox stays in the room as the iris turns behind the cornea.
+   vec3 R=reflect(-V,sphere);
+   float aa=clamp(fwidth(R.x)*.42,.009,.1);
+   float window=length((R.xy-vec2(-.28,.31))*vec2(1.15,.83));
+   float glint=1.-smoothstep(.046-aa,.088+aa,window);
+   float sheen=exp(-8.*dot(R.xy-vec2(.15,.29),R.xy-vec2(.15,.29)));
+   col+=vec3(.93,.95,1.)*(.91*glint+.026*sheen)*(1.-.55*lid)*smoothstep(.06,.55,R.z);
+ }else if(surface==5){
+   // Soft diffuse wrap with warmer shadow transitions and broad skin highlights.
+   float l=dot(N,L);
+   float wrap=max(0.,(l+.42)/1.42);
+   float skin=smoothstep(.18,.46,C.r)*smoothstep(.0,.073,C.r-C.b);
+   float bright=dot(C,vec3(.25,.65,.1));
+   float oily=smoothstep(.38,.68,bright)*skin;
+   vec3 ambient=vec3(.49,.49,.51)+N.y*.105;
+   vec3 diffuse=vec3(.53,.505,.48)*wrap+.19*fill;
+   col=base*(ambient+diffuse+vec3(.075,.019,.008)*skin*(1.-key));
+   float nh=max(0.,dot(N,H));
+   float broad=pow(nh,19.);
+   float spec=pow(nh,83.);
+   float highlight=(.013*broad+.021*spec)*(.13+.87*oily);
+   col+=vec3(1.,.94,.89)*(highlight+.036*rim+.008*fres);
+   // Lift deep shadows already baked into the eye sockets.
+   vec2 orbit=(abs(tex-vec2(.50,.37))-vec2(.074,.0))*vec2(14.,19.);
+   col+=vec3(.014,.009,.007)*exp(-dot(orbit,orbit))*skin;
  }else if(surface==4){
    vec3 T=normalize(strand);
    float h=dot(T,H);
@@ -94,11 +128,11 @@ function setup(){
    float detail=1.-smoothstep(.012,.14,fwidth(u));
    float grain=.95+detail*(.19*sin(u*37.7)+.18*sin(u*69.12)+.21*sin(u*113.1)+.12*sin(u*276.46));
    float light=(.33+.51*key+.14*fill+.20*N.y);
-   col=vec3(.037,.022,.015)*light*tex.y*grain;
+   col=vec3(.048,.031,.021)*light*tex.y*grain;
    col+=vec3(.024,.018,.014)*(shine+.42*soft)*(.12+.88*key)*tex.y*grain;
    col+=vec3(.047,.031,.023)*rim;
  }else if(surface>=2){
-   float cavity=mix(.035,.56,depthInMouth*depthInMouth);
+   float cavity=mix(.023,.49,depthInMouth*depthInMouth);
    col*=cavity*(surface==2?.82:.35);
    if(surface==3)col*=vec3(1.,.51,.49);
  }
@@ -124,7 +158,7 @@ async function texture(blob){
  return t;
 }
 const SIZE={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16},TYPED={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
-async function parse(bytes,target){
+async function parse(bytes,target,detail){
  const len=new DataView(bytes).getUint32(12,true),start=len+28;
  const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,len)));
  function data(i){const b=doc.bufferViews[i];return new Uint8Array(bytes,start+(b.byteOffset||0),b.byteLength)}
@@ -138,7 +172,18 @@ async function parse(bytes,target){
   }
   return out;
  }
- const textures=await Promise.all((doc.images||[]).map(i=>texture(new Blob([data(i.bufferView)],{type:i.mimeType}))));
+ let skinDetail=null;
+ const textures=await Promise.all((doc.images||[]).map(async i=>{
+  if(i.name==='Skin'&&detail){
+   const bytes=await detail;
+   if(bytes)try{
+    const tex=await texture(new Blob([bytes],{type:'image/jpeg'}));
+    skinDetail=bytes;
+    return tex;
+   }catch{ /* Keep the embedded map available offline. */ }
+  }
+  return texture(new Blob([data(i.bufferView)],{type:i.mimeType}));
+ }));
  const white=await texture(),cache=new Map();
  function buffer(type,src,usage=gl.STATIC_DRAW){const b=gl.createBuffer();gl.bindBuffer(type,b);gl.bufferData(type,src,usage);return b}
  const owner=new Map((doc.nodes||[]).map(n=>[n.mesh,n]));
@@ -193,8 +238,9 @@ async function parse(bytes,target){
     gl.vertexAttribPointer(3,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(3);
    }
    const name=doc.materials[p.material].name;
-   const surface=['Pupils','Irises','Eyes'].includes(name)?1:name==='Teeth'?2:['Tongue','Gums','Mouth'].includes(name)?3:0;
+   const surface=rig&&name==='Skin'?5:['Pupils','Irises','Eyes'].includes(name)?1:name==='Teeth'?2:['Tongue','Gums','Mouth'].includes(name)?3:0;
    const indices=read(p.indices),triangles=buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+   if(surface===5)rig.fitted=portraitShape(rig.base,indices);
    target.parts.push({vao,idx,indices,triangles,surface,tex:mat.baseColorTexture?textures[mat.baseColorTexture.index]:white,values:[...(mat.baseColorFactor||[1,1,1,1]).slice(0,3),mat.roughnessFactor??1]});
   }
  });
@@ -209,7 +255,7 @@ async function parse(bytes,target){
   buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
   rig.hair={vao,count:indices.length};
   // Keep the original model available in Clay and Mesh.
-  const blocks=hairGLB(new Uint8Array(bytes),{vertices,indices});
+  const blocks=hairGLB(new Uint8Array(bytes),{vertices,indices},skinDetail);
   target.hairUrl=URL.createObjectURL(new Blob(blocks,{type:'model/gltf-binary'}));
  }
  target.ready=true;
@@ -246,9 +292,29 @@ function pose(rig,time,neutral=false){
  if(rig.gaze){
   const x=clamp(rig.gaze[0]+(rig.speech?.look||0),-.34,.34),y=rig.gaze[1];
   const gaze=product([0,Math.sin(x),0,Math.cos(x)],[Math.sin(y),0,0,Math.cos(y)]);
-  for(const node of rig.eyeNodes)if(node>=0)local[node].r=product(local[node].r,gaze);
+  const [left,right]=rig.eyeNodes;
+  // The two tracked eyes sometimes diverge. Blend the common motion with
+  // a shared fixation point in the recorded camera's coordinate system.
+  if(left>=0&&right>=0){
+   const mid=local[left].r.map((v,k)=>(v+local[right].r[k])*.5);
+   const captured=!neutral&&!rig.speech;
+   const head=rig.nodes[rig.headJoint],neck=rig.parent[head];
+   const rot=product(local[neck].r,local[head].r);
+   const R=trs([0,0,0],rot);
+   const pan=clamp(Math.atan2(R[2],R[10]),-.52,.52)*.5;
+   const tilt=clamp(-Math.asin(clamp(R[6],-1,1)),-.34,.34)*.5;
+   const target=product([0,Math.sin(pan),0,Math.cos(pan)],[Math.sin(tilt),0,0,Math.cos(tilt)]);
+   for(const node of rig.eyeNodes){
+    const q=captured?mid.map((v,k)=>.36*v+.64*target[k]):mid;
+    const length=Math.hypot(...q);
+    const fix=captured ? .012 : .035;
+    const inward=node===left?-.016:.016;
+    const align=product([Math.sin(fix),0,0,Math.cos(fix)],[0,Math.sin(inward),0,Math.cos(inward)]);
+    local[node].r=product(q.map(v=>v/length),product(align,gaze));
+   }
+  }
  }
- const {base,pos,nrm}=rig;pos.set(base);
+ const {base,pos,nrm}=rig;pos.set(mode===0&&rig.fitted?rig.fitted:base);
  rig.targets.forEach((t,k)=>{const w=rig.speech?Math.min(1,rig.weights[k]+rig.extra[k]*(1-rig.speech.mask[k])):rig.weights[k]+rig.extra[k];if(w>1e-4)for(let i=0;i<pos.length;i++)pos[i]+=w*t[i]});
  if(rig.joints){
   const world=[];const get=n=>world[n]||(world[n]=rig.parent[n]<0?trs(local[n].t,local[n].r):mul(get(rig.parent[n]),trs(local[n].t,local[n].r)));
@@ -301,6 +367,7 @@ function draw(exportSize=0,sticker=false){
  const rig=current.rigs[0];
  const z=Math.min(w*(rig ? 4.27 : 3.72),h*(rig ? 3.12 : 3.37));
  if(rig){
+  gl.uniformMatrix4fv(loc('head'),false,rig.head);
   gl.uniform3fv(loc('eyeL'),rig.centres[0]);
   gl.uniform3fv(loc('eyeR'),rig.centres[1]);
  }
@@ -333,7 +400,6 @@ function draw(exportSize=0,sticker=false){
  else gl.drawElements(gl.TRIANGLES,part.idx.count,part.idx.componentType,0)
  }
  if(rig?.hair&&mode===0){
-  gl.uniformMatrix4fv(loc('head'),false,rig.head);
   gl.uniform1i(loc('surface'),4);
   gl.bindVertexArray(rig.hair.vao);
   gl.drawElements(gl.TRIANGLES,rig.hair.count,gl.UNSIGNED_INT,0);
@@ -421,7 +487,7 @@ seek.onpointerdown=()=>perform(false);
 seek.onchange=scrub;
 seek.onclick=()=>{if(neutral)scrub()};
 looks.forEach((btn,i)=>btn.onclick=()=>{
- mode=i;setDownload(current);looks.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));hideHint();draw();
+ mode=i;updatePose();setDownload(current);looks.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));hideHint();draw();
 });
 
 function setDownload(m){
@@ -464,7 +530,10 @@ async function show(name){
   showError('Loading '+(name==='gnm'?'GNM Head':'scan')+'…',false);
   try{
    // Rapid model switches share one fetch and cannot replace a later selection.
-   m.pending??=fetchModel(m).then(bytes=>parse(bytes,m)).finally(()=>{m.pending=null});
+   if(!m.pending){
+    const detail=m===models.gnm&&fetch('skin-detail.jpg').then(async r=>r.ok?new Uint8Array(await r.arrayBuffer()):null).catch(()=>null);
+    m.pending=fetchModel(m).then(bytes=>parse(bytes,m,detail)).finally(()=>{m.pending=null});
+   }
    await m.pending;
   }catch(e){
    if(m.url)URL.revokeObjectURL(m.url);

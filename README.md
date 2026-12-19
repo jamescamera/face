@@ -41,6 +41,14 @@ The same video was fitted with Google's [GNM Head](https://github.com/google/gnm
 
 [Download the GNM model](./gnm.glb). It is a standard rigged glTF with 18,437 vertices, a 2048 px skin texture, four joints (neck, head and both eyes) using GNM's own skinning weights, one expression morph target per fitted frame, GNM's 68 named [OpenXR face shapes](https://developer.android.com/develop/xr/jetpack-xr-sdk/arcore/face#blendshape-table) (`jaw_drop`, `lip_corner_puller_l`, `eyes_closed_r`, ...) as sparse morph targets, and a `Performance` animation. The named shapes let Unity, Unreal, Blender or any OpenXR face-tracking rig drive the head directly. Blender, three.js and other glTF viewers play it as is.
 
+## Photo model
+
+Photo mode adds a small amount of depth around the moustache and rounds the chin on the GNM mesh. The fitted changes affect the resting skin surface before facial expressions and joint animation. The original GNM file remains available in Clay and Mesh.
+
+The 2048 × 2048 [skin map](./skin-detail.jpg) combines the multi-view texture with fine detail from a registered frontal frame of the original video. It includes additional hand-directed strands on the brows, lashes and moustache. The viewer falls back to the embedded texture if the detail map is unavailable. Both the Photo download and the command-line exporter include the refined geometry, skin texture and hair.
+
+The viewer simulates skin highlights, light reflected by the cornea and shade under the upper lid. It blends the recorded eye rotations towards a common gaze direction. Talk adds small glances and blinks timed to the playback clock. These effects are specific to the viewer and its rendered images and clips. The GLB keeps the original animation tracks.
+
 ## 3D hair
 
 [hair.js](./hair.js) builds a side part, swept fringe, fine strands and curved ends from hand-shaped guides fitted to this portrait. The viewer attaches the hair to the head joint and shades it along the strands. It follows the performance rigidly. Clay and Mesh show the original fitted geometry. The exported GLB uses vertex colours and a standard material so lighting varies between viewers.

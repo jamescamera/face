@@ -291,11 +291,31 @@
   $('header').inert=busy;
   $('#stage').inert=busy;
  }
+ // Short fixations and asymmetric blinks, evaluated on the clip clock so
+ // live previews, scrubbing and frame-by-frame exports use the same motion.
+ const fixations=[[.52,.88,.021],[1.84,2.4,-.028],[3.1,3.34,.018],[4.81,5.56,.032],
+  [6.7,7.02,-.02],[7.45,7.91,-.033],[9.22,9.64,.017]];
+ function ease(t){
+  const v=clamp(t,0,1);
+  return v*v*(3-2*v);
+ }
+ function eyeMotion(t){
+  let focus=0,blink=0;
+  t%=10;
+  for(const [start,end,angle] of fixations){
+   focus+=angle*ease((t-start)/.066)*ease((end-t)/.085);
+  }
+  for(const peak of [1.16,3.97,7.24,8.88]){
+   blink+=ease((t-peak+.085)/.075)*ease((peak+.146-t)/.135);
+  }
+  return {focus,blink};
+ }
  function speech(t,{open,round,wide,hiss,accent,level},track){
   const s=rig.speech;
   const cue=Director.sample(track||{cues:[],start:0,end:0},t);
   s.zoom=cue.Zoom;
-  s.look=.245*cue.Glance;
+  const {focus,blink}=eyeMotion(t);
+  s.look=.245*cue.Glance+(reduced.matches?0:focus)*(1-cue.Glance);
   const set=(name,v)=>{const k=rig.names.indexOf(name);if(k>=0)s.weights[k]=v};
   const both=(name,v)=>{set(name+'_l',v);set(name+'_r',v)};
   const gain=[.72,1,1.38][intensity];
@@ -312,7 +332,6 @@
   both('brow_lowerer',.30*cue.Glance);
   both('inner_brow_raiser',gain*accent*.24+.67*cue.Shock);
   both('outer_brow_raiser',gain*accent*.10+.56*cue.Shock);
-  const blink=Math.max(0,1-Math.abs((t+.95)%3.1-2.1)/.11);
   const close=blink*(1-cue.Shock)*(1-cue.Wink);
   set('eyes_closed_l',close+.11*cue.Grin);
   set('eyes_closed_r',Math.max(close+.11*cue.Grin,cue.Wink));

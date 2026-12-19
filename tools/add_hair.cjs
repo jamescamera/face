@@ -6,6 +6,7 @@ const path=require('node:path');
 const {portraitHair,hairGLB}=require('../hair.js');
 const input=fs.readFileSync(path.join(__dirname,'..','gnm.glb'));
 const file=process.argv[2]||'Face-Hair.glb';
-const blocks=hairGLB(input,portraitHair()).map(v=>Buffer.from(v.buffer,v.byteOffset,v.byteLength));
+const detail=fs.readFileSync(path.join(__dirname,'..','skin-detail.jpg'));
+const blocks=hairGLB(input,portraitHair(),detail).map(v=>Buffer.from(v.buffer,v.byteOffset,v.byteLength));
 fs.writeFileSync(file,Buffer.concat(blocks),{flag:'wx'});
 console.log('Wrote',file);

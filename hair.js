@@ -126,9 +126,47 @@ function portraitHair(){
  return {vertices:new Float32Array(vertices),indices:new Uint32Array(indices)};
 }
 
+// Millimetres in the fitted bind pose. Move only external skin, leaving
+// the lip seam, oral cavity, eyelids, teeth and animation deltas intact.
+function portraitShape(base,skin){
+ const result=base.slice();
+ const ramp=(lo,hi,v)=>{const t=Math.max(0,Math.min(1,(v-lo)/(hi-lo)));return t*t*(3-2*t)};
+ for(const i of new Set(skin)){
+  const k=3*i,x=base[k]*1000,y=base[k+1]*1000,z=base[k+2]*1000,a=Math.abs(x);
+  if(z<60||y>0)continue;
+  const front=ramp(60,100,z);
+  const chin=front*ramp(-47,-83,y)*ramp(-107,-88,y);
+  result[k]+=.0025*chin*Math.tanh(x/17);
+  // Taper the central volume down towards the outer ends of the moustache.
+  const arch=y+28+13*(a/42)**2;
+  const hair=front*ramp(43,32,a)*ramp(12,3,Math.abs(arch))*ramp(-39,-33,y+9*ramp(22,37,a));
+  result[k+2]+=.0038*hair+.0014*chin;
+ }
+ return result;
+}
+
+// Update only the skin normals in the exported bind pose.
+function portraitNormals(pos,triangles,original){
+ const n=new Float32Array(pos.length);
+ for(let i=0;i<triangles.length;i+=3){
+  const a=3*triangles[i],b=3*triangles[i+1],c=3*triangles[i+2];
+  const ux=pos[b]-pos[a],uy=pos[b+1]-pos[a+1],uz=pos[b+2]-pos[a+2];
+  const vx=pos[c]-pos[a],vy=pos[c+1]-pos[a+1],vz=pos[c+2]-pos[a+2];
+  for(const p of [a,b,c]){
+   n[p]+=uy*vz-uz*vy;n[p+1]+=uz*vx-ux*vz;n[p+2]+=ux*vy-uy*vx;
+  }
+ }
+ const result=original.slice();
+ for(let k=0;k<n.length;k+=3){
+  const length=Math.hypot(n[k],n[k+1],n[k+2]);
+  if(length&&pos[k+1]<0&&pos[k+2]>.06)for(let j=0;j<3;j++)result[k+j]=n[k+j]/length;
+ }
+ return result;
+}
+
 // Append the hair in a second mesh, leaving the source rig untouched.
 // Return blob parts so the browser and command-line exporter share one format.
-function hairGLB(input,{vertices,indices}){
+function hairGLB(input,{vertices,indices},detail){
  const jsonEnd=20+new DataView(input.buffer,input.byteOffset).getUint32(12,true);
  const doc=JSON.parse(new TextDecoder().decode(input.subarray(20,jsonEnd)));
  const bin=input.subarray(jsonEnd+8);
@@ -150,6 +188,30 @@ function hairGLB(input,{vertices,indices}){
   blocks.push(data);
   size+=data.byteLength;
   return doc.accessors.push({bufferView,type,componentType,count,...extra})-1;
+ }
+ // Use the same fitted geometry and colour map as the Photo renderer.
+ const face=doc.meshes[0].primitives.find(p=>doc.materials[p.material].name==='Skin');
+ if(face){
+  const attr=face.attributes;
+  const data=(id,Type,components)=>{
+   const acc=doc.accessors[id],bv=doc.bufferViews[acc.bufferView];
+   return new Type(bin.buffer,bin.byteOffset+(bv.byteOffset||0)+(acc.byteOffset||0),components*acc.count);
+  };
+  const skin=data(face.indices,Uint32Array,1);
+  const fitted=portraitShape(data(attr.POSITION,Float32Array,3),skin);
+  const normals=portraitNormals(fitted,skin,data(attr.NORMAL,Float32Array,3));
+  for(const [id,values] of [[attr.POSITION,fitted],[attr.NORMAL,normals]]){
+   const bv=doc.bufferViews[doc.accessors[id].bufferView];
+   bv.byteOffset=size;
+   blocks.push(values);size+=values.byteLength;
+  }
+  if(detail){
+   const image=doc.images[doc.textures[doc.materials[face.material].pbrMetallicRoughness.baseColorTexture.index].source];
+   const bv=doc.bufferViews[image.bufferView];
+   bv.byteOffset=size;bv.byteLength=detail.byteLength;image.mimeType='image/jpeg';
+   const pad=(4-detail.byteLength%4)%4;
+   blocks.push(detail,new Uint8Array(pad));size+=detail.byteLength+pad;
+  }
  }
  const count=vertices.length/11;
  const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
