@@ -47,7 +47,9 @@ Photo mode adds a small amount of depth around the moustache and rounds the chin
 
 The 2048 × 2048 [skin map](./skin-detail.jpg) combines the multi-view texture with fine detail from a registered frontal frame of the original video. It includes additional hand-directed strands on the brows, lashes and moustache. The viewer falls back to the embedded texture if the detail map is unavailable. Both the Photo download and the command-line exporter include the refined geometry, skin texture and hair.
 
-The viewer simulates skin highlights, light reflected by the cornea and shade under the upper lid. It blends the recorded eye rotations towards a common gaze direction. Talk adds small glances and blinks timed to the playback clock. These effects are specific to the viewer and its rendered images and clips. The GLB keeps the original animation tracks.
+The viewer simulates skin highlights, corneal reflections and a soft shadow under the fringe. The lashes follow the upper lid as it closes. The distance between the lids controls how much light reaches each eye. The viewer blends the recorded eye rotations towards a common gaze direction. Talk adds small glances and blinks timed to the playback clock.
+
+Lip movement controls the light on the teeth, tongue and gums. The jaw movement distinguishes the lower teeth from the upper row. The moving lashes and lighting effects appear in the viewer, PNGs, movies and GIFs. The GLB includes the new hairline and keeps the original animation tracks. When replacing the fitted mesh with a different vertex order, update the eyelid and lip landmarks in `view.js`.
 
 ## 3D hair
 

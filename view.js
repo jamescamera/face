@@ -14,6 +14,7 @@ function setup(){
  layout(location=1) in vec3 n;
  layout(location=2) in vec2 uv;
  layout(location=3) in vec3 rest;
+ layout(location=4) in float jaw;
  uniform vec4 camera;
  uniform highp int surface;
  uniform mat4 head;
@@ -21,7 +22,9 @@ function setup(){
  uniform vec3 eyeL,eyeR;
  out vec3 eye,cornea;
  out vec2 socket;
- out float depthInMouth;
+ out vec3 local;
+ out vec3 bindPoint;
+ flat out float lowerTooth;
  uniform vec2 frame;
  centroid out vec2 tex;
  out vec3 normal;
@@ -46,7 +49,9 @@ function setup(){
  vec3 delta=point-(head*vec4(centre,1.)).xyz;
  cornea=turn(delta);
  socket=(transpose(mat3(head))*delta).xy/.0056;
- depthInMouth=smoothstep(.080,.121,rest.z);
+ local=transpose(mat3(head))*(point-head[3].xyz);
+ bindPoint=rest;
+ lowerTooth=step(.001,-jaw);
  vec3 pos=turn(point-vec3(0.,.023,0.))+vec3(0.,.023+camera.w,0.);
  position=pos;
  float depth=.71-pos.z;
@@ -60,12 +65,17 @@ function setup(){
  uniform highp int surface;
  in vec3 eye,cornea;
  in vec2 socket;
- in float depthInMouth;
+ in vec3 local;
+ in vec3 bindPoint;
+ flat in float lowerTooth;
+ uniform vec4 lids;
+ uniform vec2 lips;
  in vec3 strand;
  centroid in vec2 tex;
  in vec3 normal,position;
  out vec4 frag;
  void main(){
+ if(surface==6){frag=vec4(.155,.103,.086,.57);return;}
  vec3 N=normalize(normal),V=normalize(vec3(0.,0.,.71)-position);
  if(dot(N,V)<0.)N=-N;
  vec3 L=normalize(vec3(-.45,.63,.84)),H=normalize(L+V);
@@ -88,18 +98,25 @@ function setup(){
    iris=mix(vec3(.003,.002,.002),iris,smoothstep(.44,.5,r));
    vec3 sphere=normalize(cornea);
    float corner=smoothstep(1.,2.16,abs(socket.x));
-   float lid=smoothstep(-.34,.77,socket.y+.13*socket.x*socket.x);
+   vec2 margins=bindPoint.x>0.?lids.xy:lids.zw;
+   float x=socket.x*socket.x;
+   float gap=(margins.x-local.y)*1000.-.64*x;
+   float lower=(local.y-margins.y)*1000.-.31*x;
+   float lid=1.-smoothstep(-.5,5.4,gap);
+   float water=(1.-smoothstep(.05,.6,abs(lower-.35)))*(1.-corner);
+   float exposed=smoothstep(.0,1.6,gap)*smoothstep(.0,1.,lower);
    vec3 white=mix(vec3(.36,.282,.25),vec3(.35,.155,.13),corner);
    white*=.4+.46*max(0.,dot(sphere,L));
    col=mix(iris,white,smoothstep(.98,1.09,r));
-   col*=(1.-.68*lid)*(1.-.52*corner);
+   col*=(1.-.68*lid)*(1.-.52*corner)*(.70+.30*exposed);
+   col+=vec3(.078,.058,.052)*water*(1.-lid);
    // The softbox stays in the room as the iris turns behind the cornea.
    vec3 R=reflect(-V,sphere);
    float aa=clamp(fwidth(R.x)*.42,.009,.1);
    float window=length((R.xy-vec2(-.28,.31))*vec2(1.15,.83));
    float glint=1.-smoothstep(.046-aa,.088+aa,window);
    float sheen=exp(-8.*dot(R.xy-vec2(.15,.29),R.xy-vec2(.15,.29)));
-   col+=vec3(.93,.95,1.)*(.91*glint+.026*sheen)*(1.-.55*lid)*smoothstep(.06,.55,R.z);
+   col+=vec3(.93,.95,1.)*(.91*glint+.026*sheen)*(1.-.55*lid)*exposed*smoothstep(.06,.55,R.z);
  }else if(surface==5){
    // Soft diffuse wrap with warmer shadow transitions and broad skin highlights.
    float l=dot(N,L);
@@ -115,6 +132,11 @@ function setup(){
    float spec=pow(nh,83.);
    float highlight=(.013*broad+.021*spec)*(.13+.87*oily);
    col+=vec3(1.,.94,.89)*(highlight+.036*rim+.008*fres);
+   // Contact shade under the sweeping fringe, attached to the forehead.
+   vec3 mm=bindPoint*1000.;
+   float hairline=103.-.014*pow(abs(mm.x-9.),2.);
+   float shade=smoothstep(hairline-12.,hairline+5.,mm.y)*smoothstep(55.,98.,mm.z);
+   col*=1.-shade*.24;
    // Lift deep shadows already baked into the eye sockets.
    vec2 orbit=(abs(tex-vec2(.50,.37))-vec2(.074,.0))*vec2(14.,19.);
    col+=vec3(.014,.009,.007)*exp(-dot(orbit,orbit))*skin;
@@ -126,15 +148,35 @@ function setup(){
    float u=tex.x+.045*tex.y;
    // Reduce strand contrast when a lock is too narrow to resolve.
    float detail=1.-smoothstep(.012,.14,fwidth(u));
-   float grain=.95+detail*(.19*sin(u*37.7)+.18*sin(u*69.12)+.21*sin(u*113.1)+.12*sin(u*276.46));
+   float grain=1.+detail*(.12*sin(u*37.7)+.11*sin(u*69.12)+.14*sin(u*113.1)+.08*sin(u*276.46));
    float light=(.33+.51*key+.14*fill+.20*N.y);
-   col=vec3(.048,.031,.021)*light*tex.y*grain;
-   col+=vec3(.024,.018,.014)*(shine+.42*soft)*(.12+.88*key)*tex.y*grain;
+   col=vec3(.055,.037,.024)*light*tex.y*grain;
+   col+=vec3(.031,.023,.017)*(shine+.42*soft)*(.12+.88*key)*tex.y*grain;
    col+=vec3(.047,.031,.023)*rim;
  }else if(surface>=2){
-   float cavity=mix(.023,.49,depthInMouth*depthInMouth);
-   col*=cavity*(surface==2?.82:.35);
-   if(surface==3)col*=vec3(1.,.51,.49);
+   // Light entering the mouth falls off towards the corners and throat.
+   vec3 mm=local*1000.;
+   float arch=smoothstep(5.,27.,abs(mm.x));
+   float depth=smoothstep(79.,121.,mm.z);
+   float top=1000.*lips.x-mm.y;
+   float bottom=mm.y-1000.*lips.y;
+   float opening=clamp((top+bottom)/16.,0.,1.);
+   float edge=smoothstep(-1.4,5.,min(top,bottom));
+   float light=(.072+.928*depth*depth)*(.3+.70*edge)*(1.-.94*arch);
+   if(surface==2){
+    vec3 enamel=mix(vec3(.67,.51,.36),vec3(.91,.84,.72),smoothstep(.28,.94,abs(N.z)));
+    float wet=pow(max(0.,dot(N,H)),50.);
+    float value=mix(.69+.13*opening,.13+.19*opening,lowerTooth);
+    col=(enamel*(.43+.47*key+.10*fill)+.12*wet)*light*value;
+   }else if(surface==7){
+    float groove=exp(-.09*mm.x*mm.x);
+    float wet=pow(max(0.,dot(N,H)),24.);
+    col=(vec3(.29,.052,.047)*(.56+.44*key)*(1.-.18*groove)+.046*wet)*light;
+   }else if(surface==8){
+    col=vec3(.29,.061,.056)*light;
+   }else{
+    col=vec3(.013,.0026,.003)*(.36+.64*light);
+   }
  }
  if(mode==1){
  col=vec3(.71,.66,.58)*(.21+.65*key+.18*fill+.16*N.y)+.19*rim+.07*gloss;
@@ -238,8 +280,16 @@ async function parse(bytes,target,detail){
     gl.vertexAttribPointer(3,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(3);
    }
    const name=doc.materials[p.material].name;
-   const surface=rig&&name==='Skin'?5:['Pupils','Irises','Eyes'].includes(name)?1:name==='Teeth'?2:['Tongue','Gums','Mouth'].includes(name)?3:0;
+   const surface=rig&&name==='Skin'?5:['Pupils','Irises','Eyes'].includes(name)?1:name==='Teeth'?2:name==='Tongue'?7:name==='Gums'?8:name==='Mouth'?3:0;
    const indices=read(p.indices),triangles=buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+   if(surface===2&&rig){
+    // Use the jaw morph to distinguish upper and lower teeth at every angle.
+    const jaw=rig.targets[rig.names.indexOf('jaw_drop')];
+    if(jaw){
+     buffer(gl.ARRAY_BUFFER,jaw);
+     gl.vertexAttribPointer(4,1,gl.FLOAT,false,12,4);gl.enableVertexAttribArray(4);
+    }
+   }
    if(surface===5)rig.fitted=portraitShape(rig.base,indices);
    target.parts.push({vao,idx,indices,triangles,surface,tex:mat.baseColorTexture?textures[mat.baseColorTexture.index]:white,values:[...(mat.baseColorFactor||[1,1,1,1]).slice(0,3),mat.roughnessFactor??1]});
   }
@@ -254,12 +304,70 @@ async function parse(bytes,target,detail){
   }
   buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
   rig.hair={vao,count:indices.length};
+  rig.lids=new Float32Array(4);
+  rig.lashes=createLashes(rig);
   // Keep the original model available in Clay and Mesh.
   const blocks=hairGLB(new Uint8Array(bytes),{vertices,indices},skinDetail);
   target.hairUrl=URL.createObjectURL(new Blob(blocks,{type:'model/gltf-binary'}));
  }
  target.ready=true;
 }
+// Calibrated landmarks on this GNM mesh, following the upper lid margin
+// from the inner to the outer corner. Positions already include expression
+// and skeletal animation. The local offsets rotate with the head.
+function createLashes(rig){
+ const rows=[
+  [566,605,1274,1275,1276,1156,1157,1158,1159,1160,1163,1171,1168,1167,1293],
+  [6722,6761,7430,7431,7432,7312,7313,7314,7315,7316,7319,7327,7324,7323,7449]
+ ];
+ const count=58,steps=4,points=new Float32Array(2*count*(steps+1)*2*3);
+ const triangles=[],strands=[];
+ let seed=321;
+ const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ for(let side=0;side<2;side++)for(let j=0;j<count;j++){
+  const t=(j+.8*random())/count,u=t*(rows[side].length-1),k=Math.floor(u);
+  const length=(.0016+.0023*Math.sin(t*2.53))*(.67+.56*random());
+  const first=strands.length*(steps+1)*2;
+  strands.push({side,a:rows[side][k]*3,b:rows[side][k+1]*3,mix:u-k,length,
+   sweep:(.04+.56*t+random()*.23)*(side?-1:1),curl:.50+.47*random()});
+  for(let i=0;i<steps;i++){
+   const v=first+i*2;
+   triangles.push(v,v+1,v+2,v+1,v+3,v+2);
+  }
+ }
+ const vao=gl.createVertexArray(),buffer=gl.createBuffer();
+ gl.bindVertexArray(vao);
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,points.byteLength,gl.DYNAMIC_DRAW);
+ gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(0);
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+ gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(triangles),gl.STATIC_DRAW);
+ function update(){
+  const {pos,head:H,lids}=rig;
+  let n=0;
+  for(const {a,b,mix,side,length,sweep,curl} of strands){
+   const x=pos[a]+(pos[b]-pos[a])*mix;
+   const y=pos[a+1]+(pos[b+1]-pos[a+1])*mix;
+   const z=pos[a+2]+(pos[b+2]-pos[a+2])*mix;
+   const open=clamp((lids[side*2]-lids[side*2+1])/.0096,0,1);
+   for(let k=0;k<=steps;k++){
+    const t=k/steps,w=.000150*(1-.76*t*t);
+    const dy=length*t*(curl*t-.25-.79*(1-open));
+    const dz=length*t*(.86-.24*t)-.00014;
+    for(let e=-1;e<=1;e+=2){
+     const dx=length*t*sweep+e*w;
+     points[n++]=x+H[0]*dx+H[4]*dy+H[8]*dz;
+     points[n++]=y+H[1]*dx+H[5]*dy+H[9]*dz;
+     points[n++]=z+H[2]*dx+H[6]*dy+H[10]*dz;
+    }
+   }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferSubData(gl.ARRAY_BUFFER,0,points);
+ }
+ return {vao,update,count:triangles.length};
+}
+
 // Column-major 4x4 helpers for the GNM rig.
 function mul(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o}
 function trs(t,q){const[x,y,z,w]=q;return new Float32Array([1-2*(y*y+z*z),2*(x*y+z*w),2*(x*z-y*w),0,2*(x*y-z*w),1-2*(x*x+z*z),2*(y*z+x*w),0,2*(x*z+y*w),2*(y*z-x*w),1-2*(x*x+y*y),0,t[0],t[1],t[2],1])}
@@ -328,6 +436,14 @@ function pose(rig,time,neutral=false){
    pos[v*3]=m[0]*x+m[3]*y+m[6]*z+m[9];pos[v*3+1]=m[1]*x+m[4]*y+m[7]*z+m[10];pos[v*3+2]=m[2]*x+m[5]*y+m[8]*z+m[11];
   }
  }
+ // Measure the animated lid and lip margins in head space before rendering.
+ if(rig.lashes&&mode===0){
+  const H=rig.head;
+  const height=i=>(pos[i*3]-H[12])*H[4]+(pos[i*3+1]-H[13])*H[5]+(pos[i*3+2]-H[14])*H[6];
+  rig.lids.set([height(1157),height(1183),height(7313),height(6760)]);
+  rig.lipTop=height(12343);rig.lipBottom=height(12340);
+  rig.lashes.update();
+ }
  nrm.fill(0);
  for(const ix of rig.indices)for(let f=0;f<ix.length;f+=3){
   const a=ix[f]*3,b=ix[f+1]*3,c=ix[f+2]*3;
@@ -370,6 +486,10 @@ function draw(exportSize=0,sticker=false){
   gl.uniformMatrix4fv(loc('head'),false,rig.head);
   gl.uniform3fv(loc('eyeL'),rig.centres[0]);
   gl.uniform3fv(loc('eyeR'),rig.centres[1]);
+  if(rig.lids){
+   gl.uniform4fv(loc('lids'),rig.lids);
+   gl.uniform2f(loc('lips'),rig.lipTop,rig.lipBottom);
+  }
  }
  const deg=((Math.round(yaw*180/Math.PI)%360)+360)%360;
  $('#deg').textContent=String(deg).padStart(3,'0')+'°';
@@ -403,6 +523,12 @@ function draw(exportSize=0,sticker=false){
   gl.uniform1i(loc('surface'),4);
   gl.bindVertexArray(rig.hair.vao);
   gl.drawElements(gl.TRIANGLES,rig.hair.count,gl.UNSIGNED_INT,0);
+  gl.uniform1i(loc('surface'),6);
+  gl.bindVertexArray(rig.lashes.vao);
+  gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  gl.drawElements(gl.TRIANGLES,rig.lashes.count,gl.UNSIGNED_SHORT,0);
+  gl.depthMask(true);gl.disable(gl.BLEND);
  }
 }
 const pointers=new Map(),clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
