@@ -244,7 +244,7 @@ function pose(rig,time,neutral=false){
  }
  // OpenXR gaze shapes move the lids only. Rotate the eyeball joints too.
  if(rig.gaze){
-  const [x,y]=rig.gaze;
+  const x=clamp(rig.gaze[0]+(rig.speech?.look||0),-.34,.34),y=rig.gaze[1];
   const gaze=product([0,Math.sin(x),0,Math.cos(x)],[Math.sin(y),0,0,Math.cos(y)]);
   for(const node of rig.eyeNodes)if(node>=0)local[node].r=product(local[node].r,gaze);
  }
@@ -290,7 +290,7 @@ function drawEdges(part){
  gl.drawElements(gl.LINES,part.idx.count*2,part.idx.componentType,0);
  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,part.triangles);
 }
-function draw(exportSize=0){
+function draw(exportSize=0,sticker=false){
  if(!current.ready||!parts.length)return;
  const w=exportSize||canvas.clientWidth,h=exportSize||canvas.clientHeight;
  if(!w||!h)return;
@@ -307,10 +307,14 @@ function draw(exportSize=0){
  const deg=((Math.round(yaw*180/Math.PI)%360)+360)%360;
  $('#deg').textContent=String(deg).padStart(3,'0')+'°';
  $('#dial').style.transform='rotate('+deg+'deg)';
+ // Keep the viewer camera intact when a timed close-up finishes.
+ const zoomCue=rig?.speech?.zoom||0;
+ // Keep the entire sticker silhouette in frame even on a close-up.
+ const framing=sticker ? .86+.15*zoomCue : scale*(1+.61*zoomCue);
  const ground=$('#shadow').style;
- ground.top=(h*.5+(rig ? .143 : .138)*z*scale)+'px';
- ground.width=((rig ? .21 : .28)*z*scale)+'px';ground.opacity=clamp(1-Math.abs(pitch)*3-Math.abs(offset)*20,0,1);
- gl.uniform4f(loc('camera'),yaw,pitch,scale,offset+(rig ? .029 : .022)-(scale-1)*.049);
+ ground.top=(h*.5+(rig ? .143 : .138)*z*framing)+'px';
+ ground.width=((rig ? .21 : .28)*z*framing)+'px';ground.opacity=clamp(1-Math.abs(pitch)*3-Math.abs(offset)*20-3*zoomCue,0,1);
+ gl.uniform4f(loc('camera'),yaw,pitch,framing,sticker ? .026 : offset+(rig ? .029 : .022)-(framing-1)*.049);
  gl.uniform2f(loc('frame'),z/w,z/h);
  gl.uniform1i(loc('surface'),0);
  if(mode===2){

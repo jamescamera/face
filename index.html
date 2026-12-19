@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
 <meta name="description" content="An interactive 3D self-portrait. Sculpt expressions, replay the GNM performance and download both models.">
-<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="studio.css?v=direct1">
 </head>
 <body data-model="gnm">
 <header>
@@ -39,6 +39,37 @@
       <button id="talk" title="Live voice, recording and export" aria-controls="voice" aria-expanded="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>Talk</button>
     </div>
     <section id="voice" hidden aria-label="Talking portrait">
+      <div id="director" hidden>
+        <div class="dir-head">
+          <button id="backVoice" aria-label="Back to Voice"><svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg>Voice</button>
+          <h2>Direct</h2>
+          <span id="dirTime"></span>
+        </div>
+        <div class="dir-transport">
+          <button id="dirPlay" aria-label="Play scene">
+            <svg viewBox="0 0 24 24"><path class="dir-start" d="M7 5l12 7-12 7z" fill="currentColor"/><path class="dir-pause" d="M8 5v14m8-14v14" stroke-width="4"/></svg>
+          </button>
+          <div id="dirTrack">
+            <div id="dirWave" aria-hidden="true"></div>
+            <div id="dirMarks" aria-hidden="true"></div>
+            <input type="range" min="0" max="3" value="0" step="0.01" id="dirSeek" aria-label="Scene time">
+          </div>
+        </div>
+        <div id="pads" role="group" aria-label="Add or remove a reaction at the playhead">
+          <button data-cue="Grin"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7 10q1.5-2 3 0m4 0q1.5-2 3 0M6.5 13h11q-5.5 10-11 0Z"/></svg>Grin</button>
+          <button data-cue="Wink"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M6.5 10h4M16 9v1.5M8 14q4 6 8 0"/></svg>Wink</button>
+          <button data-cue="Shock"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 8v2m8-2v2"/><ellipse cx="12" cy="16" rx="2.6" ry="3"/></svg>Shock</button>
+          <button data-cue="Glance"><svg viewBox="0 0 24 24"><ellipse cx="6.8" cy="12" rx="4.6" ry="7.5"/><ellipse cx="17.2" cy="12" rx="4.6" ry="7.5"/><path d="M8 11v3m11-3v3" stroke-width="3"/></svg>Glance</button>
+          <button data-cue="Zoom"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M8 12h8m-4-4v8"/></svg>Zoom</button>
+        </div>
+        <div class="dir-edit">
+          <button id="autoCues"><svg viewBox="0 0 24 24"><path d="M10 3q0 9 8 10-8 0-8 9 0-9-8-9 8-1 8-10ZM19 2v6m-3-3h6"/></svg>Auto</button>
+          <button id="rewind" title="Return to the start">Restart</button>
+          <button id="undoCue">Undo</button>
+          <button id="clearCues">Clear</button>
+        </div>
+      </div>
+      <div id="recorder">
       <div class="take-head">
         <h2>Voice</h2>
         <button id="importAudio" title="Import a voice note"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>Import</button>
@@ -64,8 +95,10 @@
       </div>
       <div id="takeTools">
         <button id="delivery" aria-label="Motion intensity · Natural" title="Change facial movement">Natural</button>
+        <button id="direct" aria-controls="director"><svg viewBox="0 0 24 24"><path d="M3 9h18v11H3zM3 9 2 5l18-3 1 4zM7 4l3 4m4-5 3 4"/></svg>Direct</button>
         <button id="trim" hidden>Trim silence</button>
         <button id="full" hidden>Reset</button>
+      </div>
       </div>
       <p id="audioStatus" role="status"></p>
       <div class="take-row save-row">
@@ -73,6 +106,7 @@
         <button id="shareClip" hidden>Share</button>
         <button id="movie">Movie</button>
         <button id="gif" title="Save a silent looping GIF">GIF</button>
+        <button id="sticker" title="Save a transparent looping GIF" aria-label="Sticker · transparent GIF"><i aria-hidden="true"></i>Sticker</button>
         <button id="cancelTake" hidden>Cancel</button>
       </div>
     </section>
@@ -100,9 +134,10 @@
 </aside>
 <div id="hint" role="status">Drag to rotate &nbsp;·&nbsp; Pinch or scroll to zoom</div>
 <script src="hair.js"></script>
-<script src="view.js"></script>
-<script src="clips.js"></script>
+<script src="view.js?v=direct1"></script>
+<script src="clips.js?v=direct1"></script>
 <script src="speech.js"></script>
-<script src="voice.js"></script>
+<script src="director.js?v=direct1"></script>
+<script src="voice.js?v=direct1"></script>
 </body>
 </html>

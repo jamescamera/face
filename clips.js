@@ -7,10 +7,13 @@ const Clips=(()=>{
  const le=n=>[n&255,n>>8&255];
 
  // Build a 256-colour palette from the portrait, then reuse it across frames.
- function palette(rgba){
+ function palette(rgba,transparent){
+  // GIF has binary alpha. Reserve index zero and quantize only visible pixels.
+  const first=transparent?1:0;
+  const clear=(p,i)=>transparent&&p[i+3]<128;
   const hist=new Uint32Array(32768),map=new Int16Array(32768).fill(-1);
   const key=(p,i)=>(p[i]>>3)<<10|(p[i+1]>>3)<<5|p[i+2]>>3;
-  for(let i=0;i<rgba.length;i+=4)hist[key(rgba,i)]++;
+  for(let i=0;i<rgba.length;i+=4)if(!clear(rgba,i))hist[key(rgba,i)]++;
   const colors=[];
   for(let k=0;k<hist.length;k++)if(hist[k])colors.push([k>>10,k>>5&31,k&31,hist[k]]);
   function box(list){
@@ -24,7 +27,7 @@ const Clips=(()=>{
    return {list,axis,weight,score:range*Math.sqrt(weight)};
   }
   const boxes=[box(colors)];
-  while(boxes.length<256){
+  while(boxes.length<256-first){
    boxes.sort((a,b)=>b.score-a.score);
    if(!boxes[0].score)break;
    const {list,axis,weight}=boxes.shift();
@@ -35,19 +38,19 @@ const Clips=(()=>{
   }
   const table=new Uint8Array(768);
   boxes.forEach(({list,weight},i)=>{
-   for(let j=0;j<3;j++)table[3*i+j]=Math.round(8*list.reduce((s,c)=>s+c[j]*c[3],0)/weight+4);
+   for(let j=0;j<3;j++)table[3*(i+first)+j]=Math.round(8*list.reduce((s,c)=>s+c[j]*c[3],0)/weight+4);
   });
   function index(k){
    if(map[k]>=0)return map[k];
    const r=(k>>10)*8+4,g=(k>>5&31)*8+4,b=(k&31)*8+4;
    let best=Infinity;
-   for(let i=0;i<boxes.length;i++){
+   for(let i=first;i<boxes.length+first;i++){
     const d=(table[3*i]-r)**2+(table[3*i+1]-g)**2+(table[3*i+2]-b)**2;
     if(d<best){best=d;map[k]=i}
    }
    return map[k];
   }
-  return {table,index:(p,i)=>index(key(p,i))};
+  return {table,index:(p,i)=>clear(p,i)?0:index(key(p,i))};
  }
  function lzw(pixels,pal){
   const codes=new Map(),out=[];
@@ -79,7 +82,7 @@ const Clips=(()=>{
   }
   return data;
  }
- async function gif({ctx,size,duration,render}){
+ async function gif({ctx,size,duration,render,transparent=false}){
   const parts=['GIF89a',bytes(...le(size),...le(size),247,0,0)];
   let pal;
   const count=Math.max(2,Math.round(duration*10));
@@ -87,10 +90,12 @@ const Clips=(()=>{
    render(i*duration/count);
    const pixels=ctx.getImageData(0,0,size,size).data;
    if(!pal){
-    pal=palette(pixels);
+    pal=palette(pixels,transparent);
     parts.push(pal.table,bytes(33,255,11),'NETSCAPE2.0',bytes(3,1,0,0,0));
    }
-   parts.push(bytes(33,249,4,4,...le(Math.round(100*duration/count)),0,0,44,0,0,0,0,...le(size),...le(size),0),lzw(pixels,pal));
+   // Restore the transparent background after each sticker frame to avoid trails.
+   const delay=Math.round((i+1)*100*duration/count)-Math.round(i*100*duration/count);
+   parts.push(bytes(33,249,4,transparent?9:4,...le(delay),0,0,44,0,0,0,0,...le(size),...le(size),0),lzw(pixels,pal));
    await wait();
   }
   return new Blob([...parts,bytes(59)],{type:'image/gif'});

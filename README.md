@@ -24,8 +24,12 @@ Open **GNM Head → Talk** beside the timeline. The browser only asks for microp
 - **Record** captures up to 10 seconds. Stop early and tap **Replay** to hear your voice with the animation. **Undo** restores the previous recording or import with its trim points. The bin clears both takes. Audio stays in memory on the device until you clear it, replace it or unload the page.
 - **Import** opens a local audio file supported by your browser, up to 60 seconds and 12 MB. Drag the orange handles to trim, or slide the selection to choose another section. Clips can be 0.2 to 10 seconds long. **Trim silence** shortens the selection at both ends. **Reset** restores the first 10 seconds or the full take if shorter.
 - Tap **Natural** to cycle through Big, Subtle and Natural movement. Replay and export use the same cut and expression settings.
+- Open **Direct** to time a **Grin**, **Wink**, **Shock**, **Glance** or **Zoom**. Press play and tap the pads, or scrub to a moment and stack several reactions. Tap the same pad at the same time to remove it. Orange diamonds mark expressions and blue diamonds mark zooms.
+- **Auto** places reactions on vocal accents, or spaces them across a silent scene. **Restart** plays from the beginning. **Undo** reverses the last edit, including Auto or Clear. Trimming hides cues outside the cut and keeps the others on the same words. Widen the cut to bring hidden cues back.
+- Without audio, **Direct** opens a separate three-second silent scene. For the original fitted performance, return to **Voice** with no audio or silent cues selected. All three export options use the same scene.
 - **Movie** saves the clip with sound. The default is a 640 × 640 WebM with VP8 video and Opus audio. Browsers without the required WebCodecs encoders use their native recorder if available, so the file may be MP4 or WebM.
-- **GIF** saves a silent 360 × 360 loop. With no recording, both export buttons capture three seconds of the fitted performance from the current timeline position.
+- **GIF** saves a silent 360 × 360 loop on a light background.
+- **Sticker** saves a silent 480 × 480 GIF with a transparent background. It keeps the viewing angle, recentres the portrait and softens zooms to leave room for the hair. GIF edges are either opaque or transparent. The receiving app decides how it displays the file.
 
 After exporting, **Share** appears if the device supports sharing that file type. It opens the device share sheet. Downloads also work independently.
 

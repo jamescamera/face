@@ -10,6 +10,108 @@
  const fmt=t=>t.toFixed(1)+'s';
  // Keep source audio immutable. Playback and both exports use the exact same cut.
  let previous=null,shared=null,intensity=1,drag=null;
+ // The three-second silent scene is independent of any recorded takes.
+ const silent={start:0,end:3,cues:[],history:[]};
+ const scene=()=>take||silent;
+ const duration=()=>scene().end-scene().start;
+ const controls=$('#director'),scrub=$('#dirSeek');
+ const pads=[...document.querySelectorAll('[data-cue]')];
+ let directing=false,playhead=0,startedAt=0,playOffset=0;
+ const soundClock=()=>take?context.currentTime:performance.now()/1000;
+ const playTime=()=>clamp(soundClock()-startedAt+playOffset,0,duration());
+ function showTime(t){
+  const track=scene(),time=t+track.start;
+  scrub.value=t;
+  $('#dirTime').textContent=t.toFixed(2)+' / '+duration().toFixed(1)+'s';
+  for(const pad of pads){
+   const on=track.cues.some(c=>c.name===pad.dataset.cue&&Math.abs(c.time-time)<.085&&c.time>=track.start&&c.time<track.end);
+   pad.setAttribute('aria-pressed',on);
+  }
+ }
+ function drawTimeline(){
+  const track=scene(),cues=Director.active(track);
+  scrub.max=duration();
+  const bars=[];
+  for(let i=0;i<75;i++){
+   const bar=document.createElement('i');
+   let h=i%5===0?15:6;
+   if(take){
+    const a=(track.start+i*duration()/75)*track.rate/1024;
+    const b=a+duration()*track.rate/1024/75;
+    h=3;
+    for(let k=Math.floor(a);k<b;k++)h=Math.max(h,3+25*(track.frames[k]?.level||0));
+   }
+   bar.style.height=h+'px';bars.push(bar);
+  }
+  $('#dirWave').replaceChildren(...bars);
+  $('#dirMarks').replaceChildren(...cues.map(cue=>{
+   const mark=document.createElement('i');
+   mark.style.left=(100*(cue.time-track.start)/duration())+'%';
+   if(cue.name==='Zoom')mark.className='camera';
+   return mark;
+  }));
+  $('#undoCue').disabled=!track.history.length;
+  $('#clearCues').disabled=!cues.length;
+  showTime(playhead);
+ }
+ function preview(){
+  speech(playhead,take?at(playhead):quiet,scene());
+  showTime(playhead);draw();
+ }
+ function direct(on){
+  if(state==='play')stop();
+  directing=on;
+  controls.hidden=!on;
+  $('#recorder').hidden=on;
+  playhead=0;
+  ui('idle');
+  if(on){
+   drawTimeline();preview();
+   $('#dirPlay').focus({preventScroll:true});
+  }else{
+   speech(0,quiet);draw();
+   $('#direct').focus({preventScroll:true});
+  }
+ }
+ function edited(message){
+  clearShare();
+  drawTimeline();
+  if(state==='idle')preview();
+  status.textContent=message;
+ }
+ for(const pad of pads)pad.onclick=()=>{
+  if(state!=='idle'&&state!=='play')return;
+  if(state==='play'&&startedAt!==null)playhead=playTime();
+  const added=Director.toggle(scene(),pad.dataset.cue,playhead);
+  edited(pad.dataset.cue+(added?' added at ':' removed at ')+playhead.toFixed(2)+'s');
+ };
+ $('#autoCues').onclick=()=>{
+  Director.auto(scene());
+  if(state==='idle')playhead=Director.active(scene())[0].time-scene().start;
+  edited(take?'Timed to your voice. Restart to watch.':'Silent scene ready. Restart to watch.');
+ };
+ $('#undoCue').onclick=()=>{
+  const track=scene();
+  if(track.history.length)track.cues=track.history.pop();
+  edited('Last change undone.');
+ };
+ $('#clearCues').onclick=()=>{
+  Director.clear(scene());
+  edited('Cleared the selected section.');
+ };
+ $('#direct').onclick=()=>direct(true);
+ $('#backVoice').onclick=()=>direct(false);
+ $('#dirPlay').onclick=()=>replay();
+ $('#rewind').onclick=()=>{
+  if(state==='play')stop();
+  playhead=0;replay();
+ };
+ scrub.onpointerdown=()=>{if(state==='play')stop()};
+ scrub.oninput=()=>{
+  const t=Number(scrub.value);
+  if(state==='play')stop();
+  playhead=t;preview();
+ };
  const span=()=>take.end-take.start;
  const points=[$('#inPoint'),$('#outPoint')];
  const labels=['Subtle','Natural','Big'];
@@ -18,7 +120,7 @@
  }
  function replaceTake(buffer,frames){
   previous=take;
-  take={buffer,frames,rate:buffer.sampleRate,start:0,end:Math.min(limit,buffer.duration)};
+  take={cues:[],history:[],buffer,frames,rate:buffer.sampleRate,start:0,end:Math.min(limit,buffer.duration)};
   clearShare();
  }
  function selectedAudio(){
@@ -155,6 +257,10 @@
   state=next;
   const idle=state==='idle',busy=state==='export',waiting=state==='request'||state==='import';
   drag=null;
+  $('#direct').disabled=!idle;
+  controls.inert=busy;
+  $('#dirPlay').setAttribute('aria-pressed',state==='play');
+  $('#dirPlay').setAttribute('aria-label',state==='play'?'Pause scene':'Play scene');
   $('#importAudio').disabled=!idle;
   $('#undoTake').hidden=!idle||!previous;
   $('#trim').hidden=$('#full').hidden=!idle||!take;
@@ -165,15 +271,15 @@
   $('#selection').inert=!idle;
   for(const [id,action,name] of [['liveMic','live','Live'],['record','record','Record'],['replay','play','Replay']]){
    const button=$('#'+id),active=state===action;
-   button.disabled=(!active&&!idle)||(action==='play'&&!take);
+   button.disabled=(!active&&!idle)||(action==='play'&&!take&&!silent.cues.length);
    button.setAttribute('aria-pressed',active);
    (button.querySelector('span')||button).textContent=active?'Stop':name;
   }
   $('#erase').disabled=!idle||!take;
-  for(const b of [$('#movie'),$('#gif')]){b.hidden=busy||waiting;b.disabled=!idle}
+  for(const b of [$('#movie'),$('#gif'),$('#sticker')]){b.hidden=busy||waiting;b.disabled=!idle}
   $('#cancelTake').hidden=!busy&&!waiting;
-  $('#exportLabel').textContent=waiting?(state==='import'?'Opening…':'Microphone'):busy?'Rendering…':take?'Save clip':'3s performance';
-  status.textContent=message||(take?'Drag the ends to trim. Replay to hear your cut.':'Record up to 10s. Audio stays on this device.');
+  $('#exportLabel').textContent=waiting?(state==='import'?'Opening…':'Microphone'):busy?'Rendering…':take?'Save clip':directing||silent.cues.length?'3s scene':'3s performance';
+  status.textContent=message||(directing?'Play or scrub, then tap a pad. Tap again to remove.':take?'Drag the ends to trim. Replay to hear your cut.':'Record up to 10s. Audio stays on this device.');
   if(idle){
    if(take)drawCut();
    else timer.textContent='0.0s';
@@ -185,26 +291,35 @@
   $('header').inert=busy;
   $('#stage').inert=busy;
  }
- function speech(t,{open,round,wide,hiss,accent,level}){
+ function speech(t,{open,round,wide,hiss,accent,level},track){
   const s=rig.speech;
+  const cue=Director.sample(track||{cues:[],start:0,end:0},t);
+  s.zoom=cue.Zoom;
+  s.look=.245*cue.Glance;
   const set=(name,v)=>{const k=rig.names.indexOf(name);if(k>=0)s.weights[k]=v};
   const both=(name,v)=>{set(name+'_l',v);set(name+'_r',v)};
   const gain=[.72,1,1.38][intensity];
-  set('jaw_drop',Math.min(.72,gain*(.55*open+.065*level)));
+  set('jaw_drop',Math.min(.72,gain*(.55*open+.065*level)+.34*cue.Shock+.045*cue.Grin));
   both('lip_pucker',gain*round*.39);
   both('lip_stretcher',gain*(wide*.42+hiss*.18));
   both('lower_lip_depressor',gain*open*.19);
   both('upper_lip_raiser',gain*(wide*.10+open*.08));
   both('lip_pressor',Math.max(0,.10-level)*.8);
-  both('cheek_raiser',gain*(accent*.15+wide*.09));
-  both('inner_brow_raiser',gain*accent*.24);
-  both('outer_brow_raiser',gain*accent*.10);
+  both('lip_corner_puller',.68*cue.Grin);
+  both('cheek_raiser',gain*(accent*.15+wide*.09)+.32*cue.Grin);
+  both('upper_lid_raiser',.54*cue.Shock);
+  both('eyes_look_left',.92*cue.Glance);
+  both('brow_lowerer',.30*cue.Glance);
+  both('inner_brow_raiser',gain*accent*.24+.67*cue.Shock);
+  both('outer_brow_raiser',gain*accent*.10+.56*cue.Shock);
   const blink=Math.max(0,1-Math.abs((t+.95)%3.1-2.1)/.11);
-  both('eyes_closed',blink);
+  const close=blink*(1-cue.Shock)*(1-cue.Wink);
+  set('eyes_closed_l',close+.11*cue.Grin);
+  set('eyes_closed_r',Math.max(close+.11*cue.Grin,cue.Wink));
   const move=reduced.matches?0:gain;
-  const nod=move*(.008*Math.sin(t*3.1)+.025*accent+.007*open);
-  const turn=move*(.022*Math.sin(t*1.65)+.009*Math.sin(t*2.6));
-  const tilt=move*.012*Math.sin(t*2.15);
+  const nod=move*(.008*Math.sin(t*3.1)+.025*accent+.007*open)-.035*cue.Shock;
+  const turn=move*(.022*Math.sin(t*1.65)+.009*Math.sin(t*2.6))-.046*cue.Glance;
+  const tilt=move*.012*Math.sin(t*2.15)+.047*cue.Wink;
   s.rotation=product(product([Math.sin(nod),0,0,Math.cos(nod)],[0,Math.sin(turn),0,Math.cos(turn)]),
    [0,0,Math.sin(tilt),Math.cos(tilt)]);
   pose(rig,0,true);
@@ -252,7 +367,10 @@
   }
   capture=null;
   ui('idle',message);
-  if(open()&&rig?.speech&&current.rigs[0]===rig){speech(0,quiet);draw()}
+  if(open()&&rig?.speech&&current.rigs[0]===rig){
+   if(directing)preview();
+   else{speech(0,quiet);draw()}
+  }
  }
  async function listen(kind){
   if(recording()){stop();return}
@@ -306,57 +424,74 @@
   }
  }
  async function replay(){
-  if(state==='play'){stop();return}
-  if(!take)return;
+  if(state==='play'){
+   if(directing&&startedAt!==null)playhead=playTime();
+   stop();return;
+  }
+  if(state!=='idle'||(!take&&!directing&&!silent.cues.length))return;
   const id=++token;
-  ui('play','Playing your recording');
-  try{
-   const ac=await audio();
+  playOffset=directing&&playhead<duration()-.035?playhead:0;
+  startedAt=null;
+  ui('play',directing?'Tap a reaction to mark this moment.':take?'Playing your recording':'Playing your silent scene');
+  function finish(){
    if(token!==id)return;
-   source=ac.createBufferSource();source.buffer=selectedAudio();source.connect(ac.destination);
-   const start=ac.currentTime;
-   source.onended=()=>{if(token===id)stop()};
-   source.start(start);
+   playhead=0;stop();
+  }
+  try{
+   if(take){
+    const ac=await audio();
+    if(token!==id)return;
+    source=ac.createBufferSource();source.buffer=selectedAudio();source.connect(ac.destination);
+    source.onended=finish;
+    startedAt=ac.currentTime;
+    source.start(startedAt,Math.min(source.buffer.duration,playOffset));
+   }else startedAt=soundClock();
    function paint(){
     if(token!==id)return;
-    const t=Math.min(span(),Math.max(0,ac.currentTime-start)),f=at(t);
-    speech(t,f);draw();timer.textContent=fmt(t);
-    $('#cursor').style.left=100*(take.start+t)/take.buffer.duration+'%';
+    const t=playTime();
+    if(t>=duration()){finish();return}
+    if(directing){playhead=t;preview()}
+    else{
+     speech(t,take?at(t):quiet,scene());draw();timer.textContent=fmt(t);
+     if(take)$('#cursor').style.left=100*(take.start+t)/take.buffer.duration+'%';
+    }
     animation=requestAnimationFrame(paint);
    }
    paint();
   }catch{if(token===id)stop('Playback failed. Try again.')}
  }
- async function save(kind){
-  const id=++token,isGif=kind==='gif',size=isGif?360:640,duration=take?span():3;
+ async function save(kind,transparent=false){
+  const id=++token,isGif=kind==='gif',size=transparent?480:isGif?360:640,duration=take?span():3;
   const output=document.createElement('canvas');output.width=output.height=size;
-  const ctx=output.getContext('2d',{alpha:false,willReadFrequently:isGif});
+  const ctx=output.getContext('2d',{alpha:transparent,willReadFrequently:isGif});
   const bg=ctx.createRadialGradient(size*.46,size*.35,0,size*.5,size*.5,size*.75);
   bg.addColorStop(0,'#fffefa');bg.addColorStop(1,'#dedfd9');
   clearShare();
-  ui('export',isGif?'Making a silent loop…':'Making your movie…');
+  ui('export',transparent?'Making a transparent GIF…':isGif?'Making a silent loop…':'Making your movie…');
   const saved=rig.speech;
-  if(!take)rig.speech=null;
+  const directed=take||directing||silent.cues.length;
+  if(!directed)rig.speech=null;
   function render(t){
    if(id!==token)throw Error('Cancelled');
-   if(take)speech(t,at(t));
+   if(directed)speech(t,take?at(t):quiet,scene());
    else{
     const span=rig.duration,phase=((clock+direction*t*speed)%(2*span)+2*span)%(2*span);
     pose(rig,span-Math.abs(phase-span));
    }
-   draw(size);
-   ctx.fillStyle=isGif?'#efefe9':bg;ctx.fillRect(0,0,size,size);
+   draw(size,transparent);
+   if(transparent)ctx.clearRect(0,0,size,size);
+   else{ctx.fillStyle=isGif?'#efefe9':bg;ctx.fillRect(0,0,size,size)}
    ctx.drawImage(canvas,0,0);
    $('#exportLabel').textContent='Rendering '+Math.floor(t/duration*100)+'%';
   }
   try{
    if(take&&!isGif)await audio();
    if(token!==id)return;
-   const blob=await Clips[kind]({ctx,render,size,duration,sound:take?selectedAudio():null,ac:context});
+   const blob=await Clips[kind]({ctx,render,size,duration,transparent,sound:take&&!isGif?selectedAudio():null,ac:context});
    if(token!==id)return;
    const ext=isGif?'gif':blob.type.includes('mp4')?'mp4':'webm';
    const link=document.createElement('a');
-   link.href=URL.createObjectURL(blob);link.download='Face-'+(take?'voice':'performance')+'.'+ext;
+   link.href=URL.createObjectURL(blob);link.download='Face-'+(transparent?'sticker':take?'voice':'performance')+'.'+ext;
    document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
    const result=new File([blob],link.download,{type:blob.type.split(';')[0]});
@@ -364,11 +499,11 @@
     try{if(navigator.canShare({files:[result]}))shared=result}
     catch{ /* The download still works when a browser blocks file sharing. */ }
    }
-   ui('idle',ext.toUpperCase()+(shared?' saved. Share your clip below.':' ready. Check your downloads.'));
+   ui('idle',(transparent?'Transparent GIF':ext.toUpperCase())+(shared?' saved. Share your clip below.':' ready. Check your downloads.'));
   }catch{
    if(token===id)ui('idle',isGif?'GIF failed. Try a shorter clip.':'Movie export failed in this browser. Try GIF.');
   }finally{
-   if(token===id){rig.speech=saved;speech(0,quiet);draw()}
+   if(token===id){rig.speech=saved;if(directing)preview();else{speech(0,quiet);draw()}}
   }
  }
  function cancel(){
@@ -379,6 +514,9 @@
   if(!open())return;
   cancel();
   clearShare();
+  directing=false;
+  controls.hidden=true;
+  $('#recorder').hidden=false;
   panel.hidden=true;
   document.body.classList.remove('voice-open');
   $('#talk').setAttribute('aria-expanded',false);
@@ -408,10 +546,11 @@
  $('#replay').onclick=replay;
  $('#erase').onclick=()=>{take=previous=null;clearShare();ui('idle','All takes deleted.')};
  $('#gif').onclick=()=>save('gif');
+ $('#sticker').onclick=()=>save('gif',true);
  $('#movie').onclick=()=>save('movie');
  $('#cancelTake').onclick=cancel;
  document.addEventListener('keydown',e=>{
-  if(open()&&e.key==='Escape'){if(state==='idle')$('#exitVoice').click();else cancel()}
+  if(open()&&e.key==='Escape'){if(state!=='idle')cancel();else if(directing)direct(false);else $('#exitVoice').click()}
  });
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&open()&&state!=='idle')cancel()});
  window.addEventListener('pagehide',closeVoice);

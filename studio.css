@@ -171,7 +171,13 @@ h2 {font-size:16px;letter-spacing:-.035em;margin:0 auto 0 0}
 #audioStatus {font:12px/1.4 Arial,sans-serif;color:#51534b;margin:9px 3px;letter-spacing:0}
 .save-row {border-top:1px solid var(--line);padding-top:8px}
 #exportLabel {color:var(--muted);margin:0 auto 0 3px}
-.save-row button {flex:0 0 24%;height:38px;border:1px solid var(--line);background:white}
+.save-row button {flex:1;height:38px;border:1px solid var(--line);background:white}
+.save-row #sticker {flex:1.35;gap:5px}
+#sticker i {width:16px;height:16px;border-radius:4px;background:conic-gradient(#999c92 25%,white 0 50%,#999c92 0 75%,white 0) 0 0/8px 8px;box-shadow:inset 0 0 0 1px #0002}
+@media(max-width:420px),(max-height:520px){
+ .save-row:has(#sticker:not([hidden])) #exportLabel {display:none}
+ .save-row button {font-size:12px}
+}
 #voice #cancelTake {flex-basis:84px}
 @media(max-width:700px),(max-height:520px){
  #timeline {gap:7px}
@@ -240,4 +246,46 @@ h2 {font-size:16px;letter-spacing:-.035em;margin:0 auto 0 0}
  #voice .take-head button:not(.icon),#takeTools button {padding:0 6px;font-size:11px}
  .take-head {gap:1px}
  #exitVoice {width:34px}
+}
+
+/* Timed expressions */
+#takeTools #direct,#autoCues {background:var(--ink);color:white;gap:5px}
+#direct svg,#autoCues svg,#backVoice svg {width:16px;height:16px}
+#dirTime {font:11px var(--mono);color:var(--muted)}
+.dir-head,.dir-edit,.dir-transport,#pads {display:flex;align-items:center;gap:5px}
+.dir-head {height:40px;justify-content:space-between}
+.dir-head h2 {margin:0;position:absolute;left:50%;transform:translateX(-50%)}
+#director {position:relative}
+#backVoice {gap:2px;padding:0 5px 0 0;height:36px}
+.dir-transport {background:#222420;border-radius:13px;padding:0 12px 0 3px;height:50px}
+#dirPlay {width:42px;height:42px;flex:none;color:white;background:transparent}
+#dirPlay[aria-pressed=true] .dir-start,#dirPlay[aria-pressed=false] .dir-pause {display:none}
+#dirTrack {position:relative;flex:1;height:100%;min-width:0}
+#dirWave,#dirMarks {position:absolute;inset:0 5px;display:flex;align-items:center;gap:1px;pointer-events:none}
+#dirWave i {flex:1;background:#9ca097;border-radius:2px}
+#dirMarks i {position:absolute;top:4px;height:7px;width:7px;transform:translateX(-50%) rotate(45deg);background:var(--accent);border:1px solid #242424}
+#dirMarks i.camera {top:auto;bottom:4px;background:#91d9ef}
+#dirSeek {position:absolute;inset:0;background:transparent;height:100%;touch-action:none}
+#dirSeek::-webkit-slider-thumb {background:white;width:10px;height:38px;border-radius:4px}
+#dirSeek::-moz-range-thumb {background:white;width:10px;height:38px;border-radius:4px}
+#pads {margin:8px 0 5px}
+#pads button {flex:1;flex-direction:column;height:60px;gap:4px;font-size:11px;background:#e9eae5;box-shadow:inset 0 -2px #0001}
+#pads svg {height:24px;width:24px;stroke-width:1.65}
+#pads button[aria-pressed=true] {background:var(--accent);color:#fff}
+#pads button[data-cue=Zoom][aria-pressed=true] {background:#28667d}
+.dir-edit button {flex:1;height:35px;font-size:12px}
+.dir-edit #autoCues {flex:1.25}
+@media(max-width:385px), (max-height:520px) and (max-width:735px){
+ #takeTools {gap:1px}
+ #voice #takeTools button {padding:0 5px;font-size:11px}
+ #takeTools #direct {gap:2px}
+ #direct svg {display:none}
+ #dirTime {font-size:10px}
+}
+@media(max-height:640px){
+ .dir-head {height:33px}
+ #pads {margin:5px 0 2px}
+ #pads button {height:48px}
+ .dir-transport {height:43px}
+ .dir-edit button {height:31px}
 }
