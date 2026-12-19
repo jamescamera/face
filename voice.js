@@ -484,7 +484,12 @@
   const output=document.createElement('canvas');output.width=output.height=size;
   const ctx=output.getContext('2d',{alpha:transparent,willReadFrequently:isGif});
   const bg=ctx.createRadialGradient(size*.46,size*.35,0,size*.5,size*.5,size*.75);
-  bg.addColorStop(0,'#fffefa');bg.addColorStop(1,'#dedfd9');
+  const [centre,edge,flat]=[
+   ['#fffefa','#dedfd9','#efefe9'],
+   ['#fff1cc','#cd956e','#edcca0'],
+   ['#b7b7b7','#525252','#898989']
+  ][lighting];
+  bg.addColorStop(0,centre);bg.addColorStop(1,edge);
   clearShare();
   ui('export',transparent?'Making a transparent GIF…':isGif?'Making a silent loop…':'Making your movie…');
   const saved=rig.speech;
@@ -499,7 +504,7 @@
    }
    draw(size,transparent);
    if(transparent)ctx.clearRect(0,0,size,size);
-   else{ctx.fillStyle=isGif?'#efefe9':bg;ctx.fillRect(0,0,size,size)}
+   else{ctx.fillStyle=isGif?flat:bg;ctx.fillRect(0,0,size,size)}
    ctx.drawImage(canvas,0,0);
    $('#exportLabel').textContent='Rendering '+Math.floor(t/duration*100)+'%';
   }

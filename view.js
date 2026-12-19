@@ -3,6 +3,13 @@ const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('we
 const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]}};
 let current=models.gnm,parts=current.parts;
 let yaw=0,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
+// Camera-space lighting. The worker uses the same direction as the shader.
+const lights=[
+ {name:'Studio',key:[-.52,.61,.84]},
+ {name:'Golden Hour',key:[.93,.24,.47]},
+ {name:'Noir',key:[-1,.54,.33]}
+];
+let lighting=0;
 function shader(kind,src){
  const sh=gl.createShader(kind); gl.shaderSource(sh,'#version 300 es\n'+src);gl.compileShader(sh);
  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh);
@@ -62,6 +69,12 @@ function setup(){
  shader(gl.FRAGMENT_SHADER,`
  precision highp float;
  uniform sampler2D img;
+ uniform highp sampler2D occluders;
+ uniform mat3 lightSpace;
+ uniform vec3 keyDirection;
+ uniform int lighting;
+ uniform bool renderHD;
+ uniform float verticalShift;
  uniform int mode;
  uniform vec4 mat;
  uniform highp int surface;
@@ -76,18 +89,52 @@ function setup(){
  centroid in vec2 tex;
  in vec3 normal,position;
  out vec4 frag;
+ // Depth increases toward the light. Use a slope bias on grazing surfaces.
+ float shadowDepth(vec2 uv){
+  return texture(occluders,uv).r;
+ }
+ float contact(float ndl){
+  vec3 p=lightSpace*(position-vec3(0.,.023+verticalShift,0.));
+  vec2 uv=p.xy/.54+.5;
+  float z=p.z+.00048+.0011*(1.-ndl);
+  if(surface==4)return smoothstep(.0004,.006,shadowDepth(uv)-z);
+  // Search both sides of a shadow edge before choosing the penumbra.
+  // A single centre ray would leave a hard outline at the hairline.
+  float gap=0.;
+  vec2 disc=vec2(1.,0.);
+  const mat2 stepAngle=mat2(-.73737,.67549,-.67549,-.73737);
+  for(int i=0;i<9;i++){
+   float r=.0035*sqrt(float(i)/8.);
+   gap+=clamp(shadowDepth(uv+disc*r/.54)-z-r*(1.-ndl),0.,.030);
+   disc=stepAngle*disc;
+  }
+  float radius=clamp(.0011+gap*(lighting==0?.040:.024),.0011,.005);
+  float amount=0.;
+  for(int j=0;j<32;j++){
+   float r=radius*sqrt((float(j)+.5)/32.);
+   float d=shadowDepth(uv+disc*r/.54)-z;
+   amount+=smoothstep(.0,.00065,d-r*(1.-ndl)*1.75);
+   disc=stepAngle*disc;
+  }
+  return amount/32.;
+ }
  void main(){
- if(surface==6){frag=vec4(.155,.103,.086,.57);return;}
+ if(surface==6){frag=vec4(lighting==2?vec3(.075):vec3(.155,.103,.086),.57);return;}
  vec3 N=normalize(normal),V=normalize(vec3(0.,0.,.71)-position);
  if(dot(N,V)<0.)N=-N;
- vec3 L=normalize(vec3(-.45,.63,.84)),H=normalize(L+V);
- float key=max(0.,dot(N,L)),fill=max(0.,dot(N,normalize(vec3(.73,.2,.48))));
- float rim=pow(max(0.,dot(N,normalize(vec3(.7,.33,-.6)))),3.);
+ vec3 L=normalize(keyDirection),H=normalize(L+V);
+ bool warm=lighting==1,noir=lighting==2;
+ vec3 lamp=warm?vec3(1.55,.87,.42):vec3(1.04,1.,.97);
+ vec3 bounce=warm?vec3(.87,.83,1.04):vec3(.91,.96,1.09);
+ vec3 kicker=normalize(vec3(warm?-.65:.7,.33,-.6));
+ float key=max(0.,dot(N,L)),fill=max(0.,dot(N,normalize(vec3(-L.x,.18,.4))));
+ float rim=pow(max(0.,dot(N,kicker)),3.);
  float fres=pow(1.-max(dot(N,V),0.),3.);
  vec3 C=texture(img,tex).rgb;
  float gloss=pow(max(dot(N,H),0.),mix(120.,16.,mat.a));
  vec3 base=pow(C,vec3(2.2))*mat.rgb;
  vec3 col=base*(.58+.44*key+.17*fill+.10*N.y)+vec3(.95,.9,.82)*(.059*rim+.013*fres)+(.012*gloss*(1.-mat.a));
+ float shadow=renderHD?contact(key):0.;
  // The fitted mesh ships with flat-colour eyes and mouth interiors.
  if(surface==1){
    float r=length(eye.xy);
@@ -111,34 +158,53 @@ function setup(){
    white*=.4+.46*max(0.,dot(sphere,L));
    col=mix(iris,white,smoothstep(.98,1.09,r));
    col*=(1.-.68*lid)*(1.-.52*corner)*(.70+.30*exposed);
-   col+=vec3(.078,.058,.052)*water*(1.-lid);
+   col+=lamp*(.052+.095*pow(max(0.,dot(sphere,H)),14.))*water*(1.-lid);
    // The softbox stays in the room as the iris turns behind the cornea.
    vec3 R=reflect(-V,sphere);
    float aa=clamp(fwidth(R.x)*.42,.009,.1);
-   float window=length((R.xy-vec2(-.28,.31))*vec2(1.15,.83));
-   float glint=1.-smoothstep(.046-aa,.088+aa,window);
-   float sheen=exp(-8.*dot(R.xy-vec2(.15,.29),R.xy-vec2(.15,.29)));
-   col+=vec3(.93,.95,1.)*(.91*glint+.026*sheen)*(1.-.55*lid)*exposed*smoothstep(.06,.55,R.z);
+   vec2 glass=R.xy-L.xy*vec2(.69,.48);
+   float window=length(glass*vec2(1.08,.83));
+   float glint=1.-smoothstep(.062-aa,.125+aa,window);
+   float sheen=exp(-8.*dot(glass,glass));
+   float catchlight=exp(-75.*dot(R.xy+vec2(L.x*.7,-.16),R.xy+vec2(L.x*.7,-.16)));
+   col+=(lamp*(.97*glint+.04*sheen)+bounce*.095*catchlight)
+      *(1.-.49*lid)*exposed*smoothstep(.06,.55,R.z);
+   // A narrow fill strip reflected near the pupil stays visible at
+   // phone size even when the main softbox is obscured by the top lid.
+   vec2 strip=(eye.xy-vec2(-.52*L.x,.14))*vec2(1.3,.81);
+   float spark=1.-smoothstep(.036-aa,.112+aa,length(strip));
+   col+=bounce*(spark*.46+.022*exp(-9.*dot(strip,strip)))*exposed
+     *smoothstep(0.,.33,sphere.z)*(1.-.44*lid);
+   col*=1.-.31*shadow;
  }else if(surface==5){
    // Soft diffuse wrap with warmer shadow transitions and broad skin highlights.
    float l=dot(N,L);
-   float wrap=max(0.,(l+.42)/1.42);
    float skin=smoothstep(.18,.46,C.r)*smoothstep(.0,.073,C.r-C.b);
    float bright=dot(C,vec3(.25,.65,.1));
    float oily=smoothstep(.38,.68,bright)*skin;
-   vec3 ambient=vec3(.49,.49,.51)+N.y*.105;
-   vec3 diffuse=vec3(.53,.505,.48)*wrap+.19*fill;
-   col=base*(ambient+diffuse+vec3(.075,.019,.008)*skin*(1.-key));
-   float nh=max(0.,dot(N,H));
-   float broad=pow(nh,19.);
-   float spec=pow(nh,83.);
-   float highlight=(.013*broad+.021*spec)*(.13+.87*oily);
-   col+=vec3(1.,.94,.89)*(highlight+.036*rim+.008*fres);
-   // Contact shade under the sweeping fringe, attached to the forehead.
+   // Approximate soft tissue by widening red's diffuse lobe. Light
+   // through the ear and nostril rims is strongest with the key behind.
    vec3 mm=bindPoint*1000.;
+   float ear=smoothstep(64.,78.,abs(mm.x))*(1.-smoothstep(18.,48.,abs(mm.z)))
+     *(1.-smoothstep(25.,51.,abs(mm.y)));
+   float nose=smoothstep(110.,123.,mm.z)*(1.-smoothstep(6.,17.,abs(mm.y)));
+   float through=max(-l,0.)*(.32*ear+.12*nose)*skin;
+   vec3 sky=mix(vec3(.29,.25,.23),vec3(.48,.5,.57),N.y*.5+.5);
+   vec3 ambient=(sky+.16*fill)*bounce*(noir?.29:1.);
+   vec3 diffuse=mix(vec3(key),vec3(max(0.,(l+.46)/1.46),max(0.,(l+.24)/1.24),
+      max(0.,(l+.18)/1.18)),skin);
+   vec3 direct=lamp*diffuse*(noir?1.42:warm?.99:.74);
+   col=base*(ambient+direct*(1.-shadow*.72)+vec3(.063,.013,.005)*skin*(1.-key));
+   col+=through*vec3(.56,.074,.027)*(1.-.66*shadow);
+   float nh=max(0.,dot(N,H));
+   float highlight=(.016*pow(nh,19.)+.031*pow(nh,83.))*(.13+.87*oily);
+   col+=lamp*highlight*(1.-shadow)+bounce*(.04*rim+.006*fres);
+   // Contact tone in the live view, replaced by geometry shadows in HD.
    float hairline=103.-.014*pow(abs(mm.x-9.),2.);
-   float shade=smoothstep(hairline-12.,hairline+5.,mm.y)*smoothstep(55.,98.,mm.z);
-   col*=1.-shade*.24;
+   float shade=smoothstep(hairline-12.,hairline+6.,mm.y)*smoothstep(55.,98.,mm.z);
+   float jaw=smoothstep(53.,79.,-mm.y)*(1.-smoothstep(83.,118.,-mm.y))
+      *smoothstep(-4.,29.,mm.z)*(1.-smoothstep(49.,79.,mm.z));
+   col*=1.-(shade*.30+jaw*.32)*(renderHD?.37:1.);
    // Lift deep shadows already baked into the eye sockets.
    vec2 orbit=(abs(tex-vec2(.50,.37))-vec2(.074,.0))*vec2(14.,19.);
    col+=vec3(.014,.009,.007)*exp(-dot(orbit,orbit))*skin;
@@ -146,7 +212,7 @@ function setup(){
    vec3 T=normalize(strand);
    vec3 bulk=normalize(bindPoint);
    float sun=max(0.,dot(bulk,L));
-   float light=.33+.41*sun+.22*key+.11*fill+.13*bulk.y;
+   float light=.31+.42*sun+.23*key+.10*fill+.13*bulk.y;
    // The texture runs across a lock. Mipmaps merge fine fibres as they
    // approach a pixel in width, including during rotation and GIF export.
    vec2 fibre=C.rg-.5;
@@ -154,11 +220,11 @@ function setup(){
    float h=dot(T,H)+.16*fibre.g;
    float shine=exp(-54.*(h-.09)*(h-.09));
    float soft=exp(-14.*(h+.24)*(h+.24));
-   float edge=pow(max(0.,dot(bulk,normalize(vec3(.7,.33,-.6)))),3.);
+   float edge=pow(max(0.,dot(bulk,kicker)),3.);
    vec3 pigment=vec3(.052,.034,.022)*(1.+1.48*fibre.r);
    vec3 glossHair=vec3(.037,.032,.028)*shine+vec3(.017,.009,.005)*soft;
-   col=(pigment*light+glossHair*(.13+.64*sun+.23*key)*(1.+1.52*fibre.r)
-       +vec3(.041,.028,.018)*(.78*edge+.22*rim))*tex.y;
+   col=(pigment*light*mix(bounce,lamp,sun)+lamp*glossHair*(.13+.64*sun+.23*key)*(1.+1.52*fibre.r)
+       +vec3(.041,.028,.018)*(.78*edge+.22*rim))*tex.y*(1.-.45*shadow);
  }else if(surface==9){
    col=vec3(.0045,.0038,.0065)*(.58+.45*key+.12*fill)+.004*rim;
  }else if(surface>=2){
@@ -186,11 +252,18 @@ function setup(){
     col=vec3(.013,.0026,.003)*(.36+.64*light);
    }
  }
+ if(mode==0&&surface!=5&&surface!=4)col*=mix(bounce,lamp,key);
  if(mode==1){
  col=vec3(.71,.66,.58)*(.21+.65*key+.18*fill+.16*N.y)+.19*rim+.07*gloss;
  }else if(mode==2){
  col=vec3(.48,.63,.57)*(.43+.52*key+.12*fill);
  }else if(mode==3){col=vec3(.016,.03,.029)*(.55+.6*key+.28*fill);
+ }
+ if(mode==1)col*=mix(bounce,lamp,key);
+ if(noir&&mode<2){
+   float y=dot(col,vec3(.25,.66,.09));
+   float contrast=surface==5&&mode==0?1.:.28+1.27*key+.44*rim;
+   col=vec3(pow(max(0.,y*contrast),1.08)*1.16);
  }
  frag=vec4(pow(max(col,vec3(0.)),vec3(1./2.2)),1.);
  }`);
@@ -350,7 +423,11 @@ async function parse(bytes,target,detail){
    gl.vertexAttribPointer(slot,size,gl.FLOAT,false,44,offset*4);gl.enableVertexAttribArray(slot);
   }
   buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
-  rig.hair={vao,count:indices.length,tex:fibreTexture()};
+  const hairPos=new Float32Array(vertices.length/11*3);
+  for(let i=0,j=0;i<vertices.length;i+=11){
+   hairPos[j++]=vertices[i];hairPos[j++]=vertices[i+1];hairPos[j++]=vertices[i+2];
+  }
+  rig.hair={vao,count:indices.length,tex:fibreTexture(),positions:hairPos,indices};
   rig.lids=new Float32Array(4);
   rig.lashes=createLashes(rig);
   // Keep the original model available in Clay and Mesh.
@@ -519,7 +596,7 @@ function drawEdges(part){
  gl.drawElements(gl.LINES,part.idx.count*2,part.idx.componentType,0);
  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,part.triangles);
 }
-function draw(exportSize=0,sticker=false){
+function draw(exportSize=0,sticker=false,hd=null){
  if(!current.ready||!parts.length)return;
  const w=exportSize||canvas.clientWidth,h=exportSize||canvas.clientHeight;
  if(!w||!h)return;
@@ -548,7 +625,18 @@ function draw(exportSize=0,sticker=false){
  const ground=$('#shadow').style;
  ground.top=(h*.5+(rig ? .143 : .138)*z*framing)+'px';
  ground.width=((rig ? .21 : .28)*z*framing)+'px';ground.opacity=clamp(1-Math.abs(pitch)*3-Math.abs(offset)*20-3*zoomCue,0,1);
- gl.uniform4f(loc('camera'),yaw,pitch,framing,sticker ? .026 : offset+(rig ? .029 : .022)-(framing-1)*.049);
+ const shift=sticker ? .026 : offset+(rig ? .029 : .022)-(framing-1)*.049;
+ gl.uniform4f(loc('camera'),yaw,pitch,framing,shift);
+ gl.uniform1i(loc('lighting'),lighting);
+ gl.uniform3fv(loc('keyDirection'),lights[lighting].key);
+ gl.uniform1i(loc('renderHD'),!!hd);
+ gl.uniform1i(loc('occluders'),hd?1:0);
+ if(hd){
+  gl.uniform1f(loc('verticalShift'),shift);
+  gl.uniformMatrix3fv(loc('lightSpace'),false,hd.matrix);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hd.texture);
+  gl.activeTexture(gl.TEXTURE0);
+ }
  gl.uniform2f(loc('frame'),z/w,z/h);
  gl.uniform1i(loc('surface'),0);
  if(mode===2){
@@ -694,6 +782,7 @@ function showError(message,retry=true){
  $('#retry').hidden=!retry;
 }
 async function show(name){
+ window.cancelRender?.();
  window.closeVoice?.();
  const id=++selection,m=models[name];
  perform(false);spin(false);openPanel(false);

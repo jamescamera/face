@@ -16,6 +16,14 @@ The viewer opens the animated **GNM Head**. Use [#scan](./#scan) for the origina
 
 The viewer uses WebGL 2 and has no external dependencies. To run it locally, serve this directory with `python3 -m http.server 8000` and open [localhost](http://localhost:8000/). For GitHub Pages, deploy the root of `main`.
 
+## Lighting and HD stills
+
+Tap the sun to switch between **Studio**, **Golden Hour** and **Noir**. The light direction, colour, eye reflections and hair sheen change together. The live shader approximates light scattering in skin with a wider red diffuse lobe and a warm glow through thinner areas. The selected look carries through to quick PNGs, GIFs, stickers and movies.
+
+For a transparent still with ray-traced shadows, select **GNM → Photo**, close Voice, then choose **Sun → Render HD**. This holds the current pose, angle and zoom until you cancel or close the preview. Select **Save PNG** for a square image up to 2048 × 2048. Both the regular camera and HD export use the same resolution limit.
+
+[shadows.js](./shadows.js) traces parallel rays from the key light through the posed triangles in a worker on the device. WebGL filters the resulting depth map to soften shadows. The ray tracing covers direct shadows only. The live viewer and clips use the faster shading, and GLB files keep their own materials. Run `node tools/check_shadows.cjs` to test ray intersections and transforms.
+
 ## Talk and export
 
 Open **GNM Head → Talk** beside the timeline. The browser only asks for microphone access when you tap **Live** or **Record**. Use HTTPS or localhost.
