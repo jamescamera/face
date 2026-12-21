@@ -13,6 +13,7 @@
   hideHint();
   const reason=!document.body.classList.contains('ready')?'Wait for the portrait to load.':
    !$('#voice').hidden?'Close Voice to render a still.':
+   !$('#game').hidden?'Close the game to render a still.':
    current!==models.gnm||mode!==0?'Select GNM and Photo to render a still.':
    !window.Worker?'HD unavailable here. Use the camera for a PNG.':'';
   render.disabled=!!reason;
@@ -93,7 +94,7 @@
   finally{gl.activeTexture(gl.TEXTURE0);gl.deleteTexture(tex);draw()}
  }
  render.onclick=()=>{
-  if(task||current!==models.gnm||!current.ready||mode!==0||!$('#voice').hidden)return;
+  if(task||current!==models.gnm||!current.ready||mode!==0||!$('#voice').hidden||!$('#game').hidden)return;
   open(false);
   const rig=current.rigs[0],job=task={spin:spinning,play:performing};
   settle();spin(false);perform(false);

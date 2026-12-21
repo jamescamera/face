@@ -54,6 +54,14 @@ After exporting, **Share** appears if the device supports sharing that file type
 
 The face uses changes in loudness and energy across four frequency bands to approximate speech with jaw, lip and cheek shapes. Blinks and head motion are generated locally. There is no transcription or phoneme recognition. Select an expression before opening Talk to keep its brows and smile. Closing Talk restores the previous pose and playback. Closing the panel, switching model or hiding the page stops microphone access. Movie and GIF exports capture the portrait without the on-screen controls. Voice clips are separate from the GLB download.
 
+## Read my mind
+
+Open [the game](./#guess) or choose **Read my mind** on the animated head. Think of a real or made-up character and answer the questions. Keys Y, N and ? work too, as do 1 to 5 in the order Yes, Probably, Don’t know, Probably not, No.
+
+[mind.js](./mind.js) keeps a probability for every character and asks the question expected to remove the most doubt. It tolerates wrong answers. When it loses, you can tell it who you were thinking of, and later rounds include that character. What it learns stays in this browser’s local storage until you choose **Forget what I’ve taught you**. Nothing is sent to a server, and the game only speaks with voices that run on the device.
+
+Characters and questions live in [people.js](./people.js), one line per character. Run `node tools/check_mind.cjs` after editing it. The check plays every character twice, once with perfect answers and once with one answer in ten wrong or unsure.
+
 ## GNM Head fit
 
 The same video was fitted with Google's [GNM Head](https://github.com/google/gnm) parametric model (Apache-2.0). GNM Prediction found dense landmarks on each frame and estimated an initial head. Its optimizer then solved one shared identity plus a per-frame expression and pose across the clip. The fit covers the face, eyes, teeth, tongue and neck. The skin is textured by projecting 18 clean frames of the video back onto the fitted mesh: front views plus both sides, leaving out frames where a hand covers the face or the mouth is wide open. Each texel takes its colour mostly from the frame that saw it most directly, and only where it was visible. About 64% of the skin was seen. The rest, mainly the back of the head and under the jaw, is filled by spreading the nearest seen colours across the mesh surface. The original GNM texture includes painted hair, eyebrows and a moustache. Photo mode adds a separate 3D hairstyle over the scalp. In Photo mode the viewer shades the iris, sclera and mouth interior procedurally. The gaze sliders rotate the eye joints alongside the eyelid shapes. The colour and reflections are artistic approximations.

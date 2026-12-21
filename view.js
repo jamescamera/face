@@ -1024,7 +1024,7 @@ function showError(message,retry=true){
 }
 async function show(name){
  window.cancelRender?.();
- window.closeVoice?.();
+ window.closeVoice?.();window.closeGame?.();
  const id=++selection,m=models[name];
  settle();perform(false);spin(false);openPanel(false);
  document.body.dataset.model=name;
@@ -1086,7 +1086,7 @@ $('#retry').onclick=()=>show(selectedModel());
 window.addEventListener('hashchange',()=>show(selectedModel()));
 new ResizeObserver(()=>{if(!document.body.classList.contains('encoding'))draw()}).observe(canvas);
 canvas.addEventListener('webglcontextlost',e=>{
- e.preventDefault();window.closeVoice?.();selection++;spin(false);perform(false);
+ e.preventDefault();window.closeVoice?.();window.closeGame?.();selection++;spin(false);perform(false);
  showError('Restoring 3D view…',false);
 });
 canvas.addEventListener('webglcontextrestored',()=>{
@@ -1137,7 +1137,7 @@ $('#gaze').onclick=()=>{
  if(reduced.matches)updatePose(),draw();
 };
 function watch(e){
- if(!follow.on||e.pointerType==='touch'||$('#renderDialog').open||!$('#voice').hidden)return;
+ if(!follow.on||e.pointerType==='touch'||$('#renderDialog').open||!$('#voice').hidden||!$('#game').hidden)return;
  const box=canvas.getBoundingClientRect(),perMetre=Math.min(box.width*4.27,box.height*3.12)*scale/1.22;
  follow.toX=clamp((e.clientX-box.left-box.width/2)/perMetre,-.5,.5);
  follow.toY=clamp((box.top+box.height*.42-e.clientY)/perMetre,-.4,.4);
@@ -1181,7 +1181,7 @@ canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
 canvas.ondblclick=reset;
 canvas.onwheel=e=>{e.preventDefault();hideHint();easeZoom(Math.exp(-e.deltaY*.0012))};
 canvas.onkeydown=e=>{
- if(e.key===' '&&!$('#voice').hidden){e.preventDefault();return}
+ if(e.key===' '&&!($('#voice').hidden&&$('#game').hidden)){e.preventDefault();return}
  const action={ArrowRight:()=>yaw+=.14,ArrowLeft:()=>yaw-=.14,ArrowUp:()=>tilt(-.1),ArrowDown:()=>tilt(.1),'+':()=>zoom(1.1),'=':()=>zoom(1.1),'-':()=>zoom(.91),Home:reset,' ':()=>spin(!spinning)}[e.key];
  if(typeof action==='function'){e.preventDefault();hideHint();if(action!==reset)glide=home=null;action();repaint()}
 };

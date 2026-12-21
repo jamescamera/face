@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
 <meta name="description" content="An interactive 3D self-portrait. Sculpt expressions, replay the GNM performance and download both models.">
-<link rel="stylesheet" href="studio.css?v=eyes1">
+<link rel="stylesheet" href="studio.css?v=mind1">
 </head>
 <body data-model="gnm">
 <header>
@@ -42,6 +42,7 @@
   <div id="shadow"></div>
   <canvas tabindex="0" aria-label="3D portrait. Drag or use arrow keys to rotate, pinch or use plus and minus to zoom. Home resets the view."></canvas>
   <canvas id="marks" hidden aria-label="Facial motion guide"></canvas>
+  <button id="mind" class="gnm" title="Think of someone and I’ll guess who"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3q0 9 8 10-8 0-8 9 0-9-8-9 8-1 8-10ZM19 2v6m-3-3h6"/></svg>Read my mind</button>
   <div id="info" role="status"><span>Loading portrait…</span><button hidden id="retry">Retry</button></div>
   <section id="noGL" hidden>
     <video controls playsinline loop preload="none" aria-label="Four-second split performance demo"></video>
@@ -149,6 +150,32 @@
         <button id="cancelTake" hidden>Cancel</button>
       </div>
     </section>
+    <section id="game" hidden aria-label="Guessing game">
+      <div class="game-head">
+        <button class="icon" id="back" aria-label="Undo last answer" title="Undo last answer"><svg viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg></button>
+        <span id="round"></span>
+        <button class="icon" id="sound" aria-label="Speak aloud" title="Speak aloud" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9Z"/><path class="on" d="M16 9q3 3 0 6m3-9q5.5 6 0 12"/><path class="off" d="m17 9 5 6m0-6-5 6"/></svg></button>
+        <button class="icon" id="restart" aria-label="Start again" title="Start again"><svg viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.7 7M3.5 4.5V10H9"/></svg></button>
+        <button class="icon" id="quit" aria-label="Close game" title="Close game"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+      </div>
+      <div class="hunch" aria-hidden="true"><i id="hunch"></i></div>
+      <p id="line" aria-live="polite"></p>
+      <div id="replies" role="group" aria-label="Your answer" hidden>
+        <button data-answer="0" class="lead">Yes</button>
+        <button data-answer="4" class="lead">No</button>
+        <button data-answer="1">Probably</button>
+        <button data-answer="2">Don’t know</button>
+        <button data-answer="3">Probably not</button>
+      </div>
+      <form id="teach" hidden>
+        <input id="who" list="names" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="Name" aria-label="Who was it?">
+        <datalist id="names"></datalist>
+        <button class="lead">Teach me</button>
+        <button type="button" id="skipTeach">Skip</button>
+      </form>
+      <div id="actions"></div>
+      <button id="forget" hidden>Forget what I’ve taught you</button>
+    </section>
     <div id="controls">
       <div id="looks" role="group" aria-label="Surface">
         <button aria-pressed="true"><i></i>Photo</button>
@@ -177,12 +204,15 @@
 <script src="hair.js?v=collar1"></script>
 <script src="occlusion.js?v=1"></script>
 <script src="strands.js?v=1"></script>
-<script src="view.js?v=shade1"></script>
-<script src="lighting.js?v=2"></script>
+<script src="view.js?v=mind1"></script>
+<script src="lighting.js?v=3"></script>
 <script src="clips.js?v=pose1"></script>
 <script src="speech.js?v=pose1"></script>
 <script src="pose.js?v=1"></script>
 <script src="director.js?v=direct1"></script>
 <script src="voice.js?v=ease1"></script>
+<script src="people.js?v=1"></script>
+<script src="mind.js?v=1"></script>
+<script src="game.js?v=1"></script>
 </body>
 </html>
