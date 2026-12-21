@@ -72,6 +72,7 @@ function setup(){
  uniform highp sampler2D occluders;
  uniform mat3 lightSpace;
  uniform vec3 keyDirection;
+ uniform bool floatingHead;
  uniform int lighting;
  uniform bool renderHD;
  uniform float verticalShift;
@@ -119,6 +120,7 @@ function setup(){
   return amount/32.;
  }
  void main(){
+ if(floatingHead && (surface==9 || (surface==5 && bindPoint.y < -.041-.056*smoothstep(.016,.099,bindPoint.z))))discard;
  if(surface==6){frag=vec4(lighting==2?vec3(.075):vec3(.155,.103,.086),.57);return;}
  vec3 N=normalize(normal),V=normalize(vec3(0.,0.,.71)-position);
  if(dot(N,V)<0.)N=-N;
@@ -596,7 +598,7 @@ function drawEdges(part){
  gl.drawElements(gl.LINES,part.idx.count*2,part.idx.componentType,0);
  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,part.triangles);
 }
-function draw(exportSize=0,sticker=false,hd=null){
+function draw(exportSize=0,sticker=false,hd=null,captureGuide=false){
  if(!current.ready||!parts.length)return;
  const w=exportSize||canvas.clientWidth,h=exportSize||canvas.clientHeight;
  if(!w||!h)return;
@@ -621,12 +623,18 @@ function draw(exportSize=0,sticker=false,hd=null){
  // Keep the viewer camera intact when a timed close-up finishes.
  const zoomCue=rig?.speech?.zoom||0;
  // Keep the entire sticker silhouette in frame even on a close-up.
- const framing=sticker ? .86+.15*zoomCue : scale*(1+.61*zoomCue);
+ const split=rig&&!$('#marks').hidden&&(!exportSize||captureGuide);
+ const framing=split ? 1.17*scale*(1+.35*zoomCue) : sticker ? .86+.15*zoomCue : scale*(1+.61*zoomCue);
  const ground=$('#shadow').style;
  ground.top=(h*.5+(rig ? .143 : .138)*z*framing)+'px';
  ground.width=((rig ? .21 : .28)*z*framing)+'px';ground.opacity=clamp(1-Math.abs(pitch)*3-Math.abs(offset)*20-3*zoomCue,0,1);
- const shift=sticker ? .026 : offset+(rig ? .029 : .022)-(framing-1)*.049;
+ const shift=split ? offset-.018 : sticker ? .026 : offset+(rig ? .029 : .022)-(framing-1)*.049;
  gl.uniform4f(loc('camera'),yaw,pitch,framing,shift);
+ if(split){
+  drawMarks($('#marks'),rig,canvas.width,canvas.height,z*dpr,framing,shift,yaw,pitch);
+  if($('#stage').dataset.view==='dots')return;
+ }
+ gl.uniform1i(loc('floatingHead'),!!split);
  gl.uniform1i(loc('lighting'),lighting);
  gl.uniform3fv(loc('keyDirection'),lights[lighting].key);
  gl.uniform1i(loc('renderHD'),!!hd);
@@ -667,6 +675,7 @@ function draw(exportSize=0,sticker=false,hd=null){
   gl.drawElements(gl.TRIANGLES,rig.lashes.count,gl.UNSIGNED_SHORT,0);
   gl.depthMask(true);gl.disable(gl.BLEND);
  }
+
 }
 const pointers=new Map(),clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
 const modelButtons=[...document.querySelectorAll('#models button')];
@@ -821,7 +830,7 @@ async function show(name){
  }
  $('#photo').disabled=false;
  document.body.classList.add('ready');
- draw();
+ draw();window.dispatchEvent(new Event('portraitready'));
 }
 function selectedModel(){return location.hash==='#scan'?'scan':'gnm'}
 modelButtons.forEach(b=>b.onclick=()=>{

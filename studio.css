@@ -366,3 +366,33 @@ body[data-light="2"],body[data-light="2"] #renderDialog img {
 body[data-light="2"] :is(h1,#angle,#identifier,#identifier b,#hint,#info) {color:white}
 body[data-light="2"] :is(#models,.exports>*) {background-color:#f8f8f5de}
 body[data-light="2"] #light[aria-expanded=true] {background:var(--ink)}
+
+/* Performance controls and matched projection canvases */
+#session,#handoff {display:flex;align-items:center;justify-content:space-between}
+#session {gap:5px;margin:2px 0 5px}
+.picker {display:flex;background:#e3e4de;border-radius:20px;padding:3px}
+#session button {height:31px;min-width:42px;padding:0 clamp(7px,2.4vw,16px);font-size:12px;border-radius:17px}
+#session [aria-pressed=true] {background:var(--ink);color:white;box-shadow:0 1px 3px #0002}
+#session #music[aria-pressed=true] {background:#ca421a}
+#demo {color:#b3350d}
+#handoff a,#handoff button {font-size:12px;height:30px;padding:0 6px}
+#handoff a {color:#386867}
+#handoff button {text-decoration:underline;text-underline-offset:3px}
+#stage:is([data-view=pair],[data-view=dots]) {margin:10px auto;align-self:center;width:min(100%,1080px);max-height:calc(100% - 20px);aspect-ratio:2/1;border-radius:18px;overflow:hidden;background:#508786}
+#stage[data-view=pair] canvas {width:50%;left:50%}
+#stage[data-view=pair] #marks {left:0}
+#stage[data-view=dots] {aspect-ratio:1;width:min(100%,600px);background:black}
+#stage[data-view=dots] canvas:first-of-type {opacity:0}
+#marks {pointer-events:none}
+#stage:is([data-view=pair],[data-view=dots]) #shadow {display:none}
+@media(max-height:700px){
+ .voice-open #dock {max-height:59dvh;overflow-y:auto;overscroll-behavior:contain}
+ #session button {height:28px}
+ #handoff a,#handoff button {height:25px}
+}
+@media(max-height:520px) and (min-width:490px){
+ .voice-open #dock {max-height:100%}
+}
+@media(max-width:370px),(max-height:520px) {
+ #session button {min-width:36px;padding:0 6px;font-size:11px}
+}

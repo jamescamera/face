@@ -1,0 +1,299 @@
+{
+  "id": "b44fac98-10f8-4f0a-8a10-cf69b1b6f453",
+  "revision": 0,
+  "last_node_id": 9,
+  "last_link_id": 11,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        300,
+        360
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "Face.png",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "Face.png",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 2,
+      "type": "LoadVideo",
+      "pos": [
+        0,
+        440
+      ],
+      "size": [
+        330,
+        420
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadVideo"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Face-pose.mp4",
+        "image"
+      ],
+      "widgets_values_named": {
+        "file": "Face-pose.mp4",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 7,
+      "type": "MarkdownNote",
+      "pos": [
+        370,
+        0
+      ],
+      "size": [
+        610,
+        210
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "Note: Input Assets",
+      "widgets_values": [
+        "## Face / 03   •   Paid cloud render is muted\n\nSelect the same portrait and a four-second dots video with sound from 01 or 02. A Face pose movie also works as a reference. Check your credit balance and the cost first.\n\nTo send both files to the provider, select the HappyWan node and press Ctrl+M (Cmd+M on Mac) to unmute. Run once. The result may reinterpret the motion and audio."
+      ],
+      "widgets_values_named": {
+        "text": "**Input Assets**\n\n- [scene_wide.png](https://raw.githubusercontent.com/Comfy-Org/workflow_templates/refs/heads/main/input/scene_wide.png)\n- [monster_sheet.png](https://raw.githubusercontent.com/Comfy-Org/workflow_templates/refs/heads/main/input/monster_sheet.png)\n- [astronaut_sheet.png](https://raw.githubusercontent.com/Comfy-Org/workflow_templates/refs/heads/main/input/astronaut_sheet.png)\n- [alien_predator_storyboard.png](https://raw.githubusercontent.com/Comfy-Org/workflow_templates/refs/heads/main/input/alien_predator_storyboard.png)\n\n## Prompt tips\n\n`@Image1` scene, `@Image2` creature sheet, `@Image3` astronaut sheet, `@Image4` storyboard read as the shot list. Name each reference in the prompt and state the scale relationship (\"small in the near foreground\" vs \"small at that distance\").\n\n## Report Issue\n\nNote: Please update ComfyUI first ([guide](https://docs.comfy.org/installation/update_comfyui)) and prepare required models. Desktop/Cloud updates follow stable releases, so some nightly-supported models may not be available yet.\n\n- Cannot run / runtime errors: [ComfyUI/issues](https://github.com/comfyanonymous/ComfyUI/issues)\n- UI / frontend issues: [ComfyUI_frontend/issues](https://github.com/Comfy-Org/ComfyUI_frontend/issues)\n- Workflow issues: [workflow_templates/issues](https://github.com/Comfy-Org/workflow_templates/issues)\n"
+      },
+      "color": "#222",
+      "bgcolor": "#000"
+    },
+    {
+      "id": 8,
+      "type": "HappyWanReferenceToVideoApi",
+      "pos": [
+        370,
+        265
+      ],
+      "size": [
+        610,
+        600
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 2,
+      "properties": {
+        "Node name for S&R": "HappyWanReferenceToVideoApi"
+      },
+      "inputs": [
+        {
+          "name": "model.reference_images",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "model.reference_images.image1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "model.reference_images.image2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "model.reference_videos",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "model.reference_videos.video1",
+          "shape": 7,
+          "type": "VIDEO",
+          "link": 2
+        },
+        {
+          "name": "model.reference_videos.video2",
+          "shape": 7,
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "name": "model.reference_audios",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "model.reference_audios.audio1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "last_frame",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "happywan",
+        "One continuous locked-off studio shot, square frame. A single photoreal floating head with the exact identity, hair, eye colour and skin texture of @Image1 on a softly lit muted teal background. Keep the entire head in frame, ending cleanly below the jaw. Match the timing of @Video1 precisely. Use the coloured facial marks only as motion guides. Follow its jaw, lip shapes, blinks, gaze, eyebrow lifts and head rotation in sync with its sound. Preserve the audio and pauses. Show only the finished portrait. No marks, captions, split screen, shoulders or cuts.",
+        "480P",
+        "1:1",
+        "4",
+        true,
+        42,
+        "fixed",
+        false,
+        "fixed"
+      ],
+      "widgets_values_named": {
+        "model": "happywan",
+        "model.prompt": "One continuous locked-off studio shot, square frame. A single photoreal floating head with the exact identity, hair, eye colour and skin texture of @Image1 on a softly lit muted teal background. Keep the entire head in frame, ending cleanly below the jaw. Match the timing of @Video1 precisely. Use the coloured facial marks only as motion guides. Follow its jaw, lip shapes, blinks, gaze, eyebrow lifts and head rotation in sync with its sound. Preserve the audio and pauses. Show only the finished portrait. No marks, captions, split screen, shoulders or cuts.",
+        "model.resolution": "480P",
+        "model.ratio": "1:1",
+        "model.duration": "4",
+        "model.audio": true,
+        "model.seed": 42,
+        "control_after_generate#1": "fixed",
+        "model.watermark": false,
+        "control_after_generate": "fixed"
+      },
+      "color": "#432",
+      "bgcolor": "#653",
+      "title": "HappyWan  •  Cloud render  /  requires credits"
+    },
+    {
+      "id": 6,
+      "type": "SaveVideo",
+      "pos": [
+        1030,
+        265
+      ],
+      "size": [
+        715.8787741807535,
+        460.0000000000004
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {},
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "Face/HappyWan",
+        "auto",
+        "auto",
+        "auto"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "Face/HappyWan",
+        "format": "auto",
+        "format.codec": "auto",
+        "codec": "auto"
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      8,
+      1,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      8,
+      4,
+      "VIDEO"
+    ],
+    [
+      3,
+      8,
+      0,
+      6,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.78,
+      "offset": [
+        65,
+        100
+      ]
+    },
+    "frontendVersion": "1.61.13"
+  },
+  "version": 0.4
+}

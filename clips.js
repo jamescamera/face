@@ -103,7 +103,7 @@ const Clips=(()=>{
 
  // Single-cluster WebM. All timecodes fit in signed 16-bit milliseconds
  // because takes are capped at ten seconds. Every movie has a known duration.
- function webm(size,duration,fps,audio,packets){
+ function webm(width,size,duration,fps,audio,packets){
   const utf=s=>new TextEncoder().encode(s);
   function uint(v){
    const a=[v&255];while(v>=256){v=Math.floor(v/256);a.unshift(v&255)}
@@ -125,7 +125,7 @@ const Clips=(()=>{
   const header=group(0x1a45dfa3,el(0x4286,1),el(0x42f7,1),el(0x42f2,4),el(0x42f3,8),el(0x4282,'webm'),el(0x4287,4),el(0x4285,2));
   const info=group(0x1549a966,el(0x2ad7b1,1000000),el(0x4489,real(duration*1000)),el(0x4d80,'Face'),el(0x5741,'Face'));
   const tracks=[group(0xae,el(0xd7,1),el(0x73c5,1),el(0x83,1),el(0x86,'V_VP8'),el(0x23e383,Math.round(1e9/fps)),
-   group(0xe0,el(0xb0,size),el(0xba,size)))];
+   group(0xe0,el(0xb0,width),el(0xba,size)))];
   if(audio){
    const opus=bytes(...utf('OpusHead'),1,1,...le(312),128,187,0,0,0,0,0);
    tracks.push(group(0xae,el(0xd7,2),el(0x73c5,2),el(0x83,2),el(0x86,'A_OPUS'),el(0x63a2,opus),
@@ -174,7 +174,7 @@ const Clips=(()=>{
    }
    await v.flush();
    if(error)throw error;
-   return webm(size,duration,video.framerate,!!a,packets);
+   return webm(ctx.canvas.width,size,duration,video.framerate,!!a,packets);
   }finally{
    if(v.state!=='closed')v.close();
    if(a&&a.state!=='closed')a.close();
@@ -213,7 +213,7 @@ const Clips=(()=>{
   }
  }
  async function movie(job){
-  const video={codec:'vp8',width:job.size,height:job.size,bitrate:2300000,framerate:24};
+  const video={codec:'vp8',width:job.ctx.canvas.width,height:job.size,bitrate:2300000,framerate:24};
   const audio={codec:'opus',numberOfChannels:1,sampleRate:48000,bitrate:72000};
   if(window.VideoEncoder&&window.VideoFrame&&(!job.sound||window.AudioEncoder&&window.AudioData)
      &&(await VideoEncoder.isConfigSupported(video)).supported&&(!job.sound||(await AudioEncoder.isConfigSupported(audio)).supported)){

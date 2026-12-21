@@ -112,6 +112,52 @@
   if(state==='play')stop();
   playhead=t;preview();
  };
+ let music=false,layout='solo';
+ const layouts=[...panel.querySelectorAll('[data-layout]')];
+ function setLayout(value){
+  layout=value;
+  for(const b of layouts)b.setAttribute('aria-pressed',b.dataset.layout===value);
+  $('#marks').hidden=value==='solo';
+  $('#stage').dataset.view=value;
+  clearShare();draw();
+ }
+ function driver(useMusic){
+  music=useMusic;
+  $('#speak').setAttribute('aria-pressed',!music);
+  $('#music').setAttribute('aria-pressed',music);
+  clearShare();
+  if(directing&&state==='idle')preview();
+  status.textContent=music?'Bass moves the head. High notes lift the brows.':'Speech drives the mouth and eyes.';
+ }
+ $('#music').onclick=()=>driver(true);
+ $('#speak').onclick=()=>driver(false);
+ for(const b of layouts)b.onclick=()=>{
+  setLayout(b.dataset.layout);
+  status.textContent=layout==='solo'?'Movie saves the portrait.':layout==='pair'?'Movie saves both views. GIFs show the face.':'Movie saves the guide with sound. GIFs show the face.';
+ };
+ function analyseTake(buffer){
+  const samples=buffer.getChannelData(0),analyse=speechAnalyser(buffer.sampleRate),frames=[];
+  for(let i=0;i<samples.length;i+=1024)frames.push(analyse(samples.subarray(i,i+1024)));
+  replaceTake(buffer,frames);
+ }
+ $('#demo').onclick=async()=>{
+  if(state!=='idle')return;
+  const id=++token;ui('import','Loading the demo beat…');
+  try{
+   const ac=await audio();
+   if(id!==token)return;
+   analyseTake(demoGroove(ac));driver(true);setLayout('pair');
+   ui('idle');replay();
+  }catch{if(id===token)ui('idle','Can’t start audio. Try again.')}
+ };
+ $('#wav').onclick=()=>{
+  if(!take||state!=='idle')return;
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(wavClip(selectedAudio()));
+  link.download=Math.abs(span()-4)<.001?'Face-4s.wav':'Face-cut.wav';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+ };
  const span=()=>take.end-take.start;
  const points=[$('#inPoint'),$('#outPoint')];
  const labels=['Subtle','Natural','Big'];
@@ -215,7 +261,7 @@
  $('#audioFile').onchange=async e=>{
   const file=e.target.files[0];e.target.value='';
   if(!file||!open()||state!=='idle')return;
-  if(file.size>12*1024*1024){status.textContent='Choose a voice note under 12 MB.';return}
+  if(file.size>12*1024*1024){status.textContent='Choose audio under 12 MB.';return}
   const id=++token;
   ui('import','Opening your audio on this device…');
   try{
@@ -232,9 +278,7 @@
     const channel=decoded.getChannelData(i);
     for(let j=0;j<channel.length;j++)mono[j]+=channel[j]/decoded.numberOfChannels;
    }
-   const analyse=speechAnalyser(buffer.sampleRate),frames=[];
-   for(let i=0;i<mono.length;i+=1024)frames.push(analyse(mono.subarray(i,i+1024)));
-   replaceTake(buffer,frames);
+   analyseTake(buffer);
    ui('idle',buffer.duration>limit?'Drag the orange selection to choose up to 10s.':'Drag the ends to trim. Replay to hear your cut.');
   }catch{
    if(id===token)ui('idle','Can’t read that clip. Try MP3, WAV or M4A.');
@@ -257,6 +301,9 @@
   state=next;
   const idle=state==='idle',busy=state==='export',waiting=state==='request'||state==='import';
   drag=null;
+  $('#demo').disabled=!idle;
+  $('#wav').hidden=!take||!idle;
+  $('#session').inert=busy||waiting;
   $('#direct').disabled=!idle;
   controls.inert=busy;
   $('#dirPlay').setAttribute('aria-pressed',state==='play');
@@ -310,12 +357,16 @@
   }
   return {focus,blink};
  }
- function speech(t,{open,round,wide,hiss,accent,level},track){
+ function speech(t,{open,round,wide,hiss,accent,level,kick,sway,bright,melody},track){
+  if(music){
+   open=.8*melody+.15*kick;round*=.5;wide*=.65;hiss*=.4;
+   accent=Math.max(.4*accent,bright*.65);
+  }else kick=sway=bright=0;
   const s=rig.speech;
   const cue=Director.sample(track||{cues:[],start:0,end:0},t);
   s.zoom=cue.Zoom;
   const {focus,blink}=eyeMotion(t);
-  s.look=.245*cue.Glance+(reduced.matches?0:focus)*(1-cue.Glance);
+  s.look=(reduced.matches?0:.085*sway)+.245*cue.Glance+(reduced.matches?0:focus)*(1-cue.Glance);
   const set=(name,v)=>{const k=rig.names.indexOf(name);if(k>=0)s.weights[k]=v};
   const both=(name,v)=>{set(name+'_l',v);set(name+'_r',v)};
   const gain=[.72,1,1.38][intensity];
@@ -325,25 +376,28 @@
   both('lower_lip_depressor',gain*open*.19);
   both('upper_lip_raiser',gain*(wide*.10+open*.08));
   both('lip_pressor',Math.max(0,.10-level)*.8);
-  both('lip_corner_puller',.68*cue.Grin);
+  both('lip_corner_puller',.68*cue.Grin+.18*kick);
   both('cheek_raiser',gain*(accent*.15+wide*.09)+.32*cue.Grin);
   both('upper_lid_raiser',.54*cue.Shock);
   both('eyes_look_left',.92*cue.Glance);
   both('brow_lowerer',.30*cue.Glance);
   both('inner_brow_raiser',gain*accent*.24+.67*cue.Shock);
-  both('outer_brow_raiser',gain*accent*.10+.56*cue.Shock);
+  for(const side of ['l','r']){
+   const lift=bright*(side==='l'?.39:.18)+Math.max(0,side==='l'?sway:-sway)*.38;
+   set('outer_brow_raiser_'+side,Math.min(1,gain*(accent*.10+lift)+.56*cue.Shock));
+  }
   const close=blink*(1-cue.Shock)*(1-cue.Wink);
   set('eyes_closed_l',close+.11*cue.Grin);
   set('eyes_closed_r',Math.max(close+.11*cue.Grin,cue.Wink));
   const move=reduced.matches?0:gain;
-  const nod=move*(.008*Math.sin(t*3.1)+.025*accent+.007*open)-.035*cue.Shock;
-  const turn=move*(.022*Math.sin(t*1.65)+.009*Math.sin(t*2.6))-.046*cue.Glance;
-  const tilt=move*.012*Math.sin(t*2.15)+.047*cue.Wink;
+  const nod=move*(.085*kick+.008*Math.sin(t*3.1)+.025*accent+.007*open)-.035*cue.Shock;
+  const turn=move*(.095*sway+.022*Math.sin(t*1.65)+.009*Math.sin(t*2.6))-.046*cue.Glance;
+  const tilt=move*(.074*sway+.012*Math.sin(t*2.15))+.047*cue.Wink;
   s.rotation=product(product([Math.sin(nod),0,0,Math.cos(nod)],[0,Math.sin(turn),0,Math.cos(turn)]),
    [0,0,Math.sin(tilt),Math.cos(tilt)]);
   pose(rig,0,true);
  }
- const quiet={open:0,round:0,wide:0,hiss:0,accent:0,level:0};
+ const quiet={open:0,round:0,wide:0,hiss:0,accent:0,level:0,kick:0,sway:0,bright:0,melody:0};
  function prepareSpeech(){
   rig.speech={weights:new Float32Array(rig.names.length),
    mask:rig.names.map(n=>/^(jaw_|mouth_|lip_(pucker|funneler|pressor|stretcher))/.test(n)?1:0)};
@@ -404,7 +458,7 @@
    if(!mod)mod=ac.audioWorklet.addModule('mic-worklet.js').catch(e=>{mod=null;throw e});
    await mod;
    if(id!==token)return;
-   const mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true},video:false});
+   const mic=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:!music},video:false});
    if(id!==token){mic.getTracks().forEach(t=>t.stop());return}
    stream=mic;
    input=ac.createMediaStreamSource(mic);
@@ -451,7 +505,7 @@
   const id=++token;
   playOffset=directing&&playhead<duration()-.035?playhead:0;
   startedAt=null;
-  ui('play',directing?'Tap a reaction to mark this moment.':take?'Playing your recording':'Playing your silent scene');
+  ui('play',directing?'Tap a reaction to mark this moment.':take?music?'Playing the beat':'Playing your recording':'Playing your silent scene');
   function finish(){
    if(token!==id)return;
    playhead=0;stop();
@@ -480,8 +534,8 @@
   }catch{if(token===id)stop('Playback failed. Try again.')}
  }
  async function save(kind,transparent=false){
-  const id=++token,isGif=kind==='gif',size=transparent?480:isGif?360:640,duration=take?span():3;
-  const output=document.createElement('canvas');output.width=output.height=size;
+  const id=++token,isGif=kind==='gif',pair=!isGif&&layout==='pair',guide=!isGif&&layout!=='solo',size=transparent?480:isGif?360:pair?480:640,duration=take?span():3;
+  const output=document.createElement('canvas');output.width=pair?size*2:size;output.height=size;
   const ctx=output.getContext('2d',{alpha:transparent,willReadFrequently:isGif});
   const bg=ctx.createRadialGradient(size*.46,size*.35,0,size*.5,size*.5,size*.75);
   const [centre,edge,flat]=[
@@ -502,10 +556,18 @@
     const span=rig.duration,phase=((clock+direction*t*speed)%(2*span)+2*span)%(2*span);
     pose(rig,span-Math.abs(phase-span));
    }
-   draw(size,transparent);
-   if(transparent)ctx.clearRect(0,0,size,size);
-   else{ctx.fillStyle=isGif?flat:bg;ctx.fillRect(0,0,size,size)}
-   ctx.drawImage(canvas,0,0);
+   draw(size,transparent,null,guide);
+   if(guide){
+    ctx.drawImage($('#marks'),0,0);
+    if(pair){
+     ctx.fillStyle='#508786';ctx.fillRect(size,0,size,size);
+     ctx.drawImage(canvas,size,0);
+    }
+   }else{
+    if(transparent)ctx.clearRect(0,0,size,size);
+    else{ctx.fillStyle=isGif?flat:bg;ctx.fillRect(0,0,size,size)}
+    ctx.drawImage(canvas,0,0);
+   }
    $('#exportLabel').textContent='Rendering '+Math.floor(t/duration*100)+'%';
   }
   try{
@@ -515,7 +577,7 @@
    if(token!==id)return;
    const ext=isGif?'gif':blob.type.includes('mp4')?'mp4':'webm';
    const link=document.createElement('a');
-   link.href=URL.createObjectURL(blob);link.download='Face-'+(transparent?'sticker':take?'voice':'performance')+'.'+ext;
+   link.href=URL.createObjectURL(blob);link.download='Face-'+(transparent?'sticker':guide?pair?'split':'pose':take?music?'music':'voice':'performance')+'.'+ext;
    document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
    const result=new File([blob],link.download,{type:blob.type.split(';')[0]});
@@ -541,6 +603,7 @@
   directing=false;
   controls.hidden=true;
   $('#recorder').hidden=false;
+  $('#marks').hidden=true;delete $('#stage').dataset.view;
   panel.hidden=true;
   document.body.classList.remove('voice-open');
   $('#talk').setAttribute('aria-expanded',false);
@@ -561,9 +624,15 @@
   hideHint();openPanel(false);spin(false);perform(false);
   panel.hidden=false;document.body.classList.add('voice-open');
   $('#talk').setAttribute('aria-expanded',true);
-  prepareSpeech();ui('idle');draw();
+  prepareSpeech();ui('idle');setLayout(layout);
   $('#liveMic').focus({preventScroll:true});
  };
+ function launch(){
+  if(location.hash==='#perform'&&current===models.gnm&&current.ready&&!open()){
+   layout='pair';$('#talk').click();
+  }
+ }
+ window.addEventListener('portraitready',launch);launch();
  $('#exitVoice').onclick=()=>{closeVoice();$('#talk').focus()};
  $('#liveMic').onclick=()=>listen('live');
  $('#record').onclick=()=>listen('record');

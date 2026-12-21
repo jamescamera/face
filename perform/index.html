@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Face • ComfyUI setup</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:5vh 6vw 10vh;max-width:880px;color:#232620;background:#f1f1ed;font:17px/1.5 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;border-bottom:1px solid #2224;padding-bottom:14px;align-items:center}b{font-weight:680}
+small{font:13px monospace;letter-spacing:.07em;color:#526461}h1{font-size:clamp(38px,7vw,72px);line-height:1;letter-spacing:-.06em;margin:40px 0 16px}
+h2{font-size:24px;letter-spacing:-.04em;margin:30px 0 5px}a{color:#19615c;text-underline-offset:3px}code{font:14px monospace;overflow-wrap:anywhere}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}nav a{background:#242521;color:white;border-radius:22px;padding:10px 18px;font-size:15px;font-weight:650;text-decoration:none}
+nav a:last-child{background:#a53817}li{margin:10px 0}ol{padding-left:22px}aside{border-left:4px solid #d64622;padding:12px 20px;background:#fff8ee}footer{margin-top:42px;font-size:14px}
+</style>
+<header><b>Face</b><small>04 SEC &nbsp; / &nbsp; 24 FPS</small></header>
+<h1>From pose to portrait</h1>
+<p>Choose one local motion workflow, then use its dots video in the optional cloud render. Save the JSON files below and drag them into ComfyUI one at a time.</p>
+<nav><a download href="01-Voice.json">01 Voice ↓</a><a download href="02-Music.json">02 Music ↓</a><a download href="03-HappyWan.json">03 HappyWan ↓</a></nav>
+<h2>Try the supplied take</h2>
+<p><a href="Face-ComfyUI.zip" download>Download the complete starter pack (1 MB)</a> · <a href="../#perform">Open Face</a></p>
+<p>If you have the sample pack, copy the three files inside <code>input</code> to <code>ComfyUI/input</code>. The sample includes a rendered portrait, a four-second beat and a guide exported from the browser rig. You can load 03 immediately to inspect the connections. Leave its cloud node muted while setting up.</p>
+<h2>Make your own performance</h2>
+<ol>
+<li>Install or update <a href="https://www.comfy.org/download">ComfyUI</a> on a computer. Use a host that allows custom nodes if you run it remotely. A remote host can see inputs you upload.</li>
+<li>In <a href="https://docs.comfy.org/installation/install_custom_node">Manager</a>, install <a href="https://github.com/kijai/ComfyUI-Sapiens2">ComfyUI-Sapiens2</a> and <a href="https://github.com/systms-ai/ComfyUI-SYSTMS-Pose">ComfyUI-SYSTMS-Pose</a> with their dependencies. Save <code>sapiens2_1b_pose.safetensors</code> from <a href="https://huggingface.co/facebook/sapiens2-pose-1b/tree/main">Meta’s model files</a> in <code>ComfyUI/models/sapiens2/</code> and restart. For less memory, try the <a href="https://huggingface.co/facebook/sapiens2-pose-0.4b/tree/main">0.4B checkpoint</a> and select it in the loader.</li>
+<li>Open <b>02 Music</b> for the demo beat, or <b>01 Voice</b> with four seconds of clear speech. Choose your checkpoint, one square portrait and the WAV. Face can export a WAV from a trimmed recording. Voice uses acoustic analysis by default. Choose <code>wav2vec2_ipa_onnx</code> for phoneme tracking with a first-run model download.</li>
+<li>Run the graph. Check the overlay for alignment. Pick the black-background <b>dots</b> video in <code>output/Face</code> for the next step. The two workflows produce 96 frames. Use a four-second recording so the audio ends with the video.</li>
+</ol>
+<h2>Render in HappyWan</h2>
+<aside><b>This step uploads your media and spends credits.</b> Only proceed if you want to send the portrait and clip, including its sound, to the provider. No cloud job has been run for this pack.</aside>
+<p>Open <b>03 HappyWan</b> in a current ComfyUI build. Choose the same portrait and the dots video. Alternatively, select a four-second movie exported from Face in Pose view. The browser guide uses GNM mesh points and looks different from Sapiens2. Use a 24 fps MP4 if your browser’s recording format is rejected.</p>
+<p>Sign in to Comfy, check the price shown for the reference and output, then right-click the muted HappyWan node and set its mode to <b>Always</b> only when ready. Run once. Look in <code>output/Face</code>. This starts at 480p, square, four seconds. The model may change the movement or audio. Keep your WAV for editing.</p>
+<footer>Workflow links and timing were checked against the source templates. The ComfyUI graphs still need a run on your installation. See <a href="LICENSES.txt">source licences</a>.</footer>
+</html>

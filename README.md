@@ -16,6 +16,14 @@ The viewer opens the animated **GNM Head**. Use [#scan](./#scan) for the origina
 
 The viewer uses WebGL 2 and has no external dependencies. To run it locally, serve this directory with `python3 -m http.server 8000` and open [localhost](http://localhost:8000/). For GitHub Pages, deploy the root of `main`.
 
+## Perform
+
+Open [Perform](./#perform) or choose **Talk** on the animated head. Tap **Demo** for a four-second beat. Choose **Music** for bass-driven nods, alternating turns and brow accents, or **Voice** for speech. Import, Live and Record use the same local analysis. The browser never submits a render job or sends recordings to a server.
+
+- **Split** shows selected vertices of the animated mesh alongside the floating head. **Pose** isolates the coloured guide. **Face** keeps the standard portrait. **Movie** follows this choice. Split movies are 960 × 480. The other views produce 640 × 640. GIF and Sticker keep the original portrait framing.
+- **Save WAV** exports the selected audio. To reproduce the motion in [ComfyUI](./perform/), choose four seconds and run either local SYSTMS-Pose graph. The browser guide is a separate GNM visualisation. It can also be used as a video reference for the optional HappyWan graph.
+- The [starter pack](./perform/Face-ComfyUI.zip) includes the demo beat, a GNM portrait, its pose reference and three workflows. The HappyWan node is muted by default. Enabling it and running in ComfyUI sends reference media to a paid service.
+
 ## Lighting and HD stills
 
 Tap the sun to switch between **Studio**, **Golden Hour** and **Noir**. The light direction, colour, eye reflections and hair sheen change together. The live shader approximates light scattering in skin with a wider red diffuse lobe and a warm glow through thinner areas. The selected look carries through to quick PNGs, GIFs, stickers and movies.
