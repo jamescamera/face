@@ -10,6 +10,13 @@ const lights=[
  {name:'Noir',key:[-1,.54,.33]}
 ];
 let lighting=0;
+let occlusion=null,poseVersion=0;
+const uniforms=new Map();
+function loc(name){
+ let id=uniforms.get(name);
+ if(id===undefined)uniforms.set(name,id=gl.getUniformLocation(program,name));
+ return id;
+}
 function shader(kind,src){
  const sh=gl.createShader(kind); gl.shaderSource(sh,'#version 300 es\n'+src);gl.compileShader(sh);
  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh);
@@ -36,6 +43,16 @@ function setup(){
  centroid out vec2 tex;
  out vec3 normal;
  out vec3 position;
+ uniform highp sampler2D aoMap;
+ uniform int aoBase;
+ uniform vec2 viewport;
+ out vec2 ao;
+ out float coverage;
+ // Overall shape of the hair, flattening smoothly below the ears.
+ vec3 volume(vec3 p){
+  float h=p.y-.009;
+  return normalize(vec3(p.x*1.4,.5*(h+sqrt(h*h+.0016))-.038,p.z));
+ }
  vec3 turn(vec3 a){
  float s=sin(camera.x),c=cos(camera.x),d=sin(camera.y),f=cos(camera.y);
  vec3 b=vec3(c*a.x+s*a.z,a.y,c*a.z-s*a.x);
@@ -51,7 +68,16 @@ function setup(){
   normal=turn(mat3(head)*n);
   strand=turn(mat3(head)*rest);
   // Use the overall volume for broad light and individual strands for glints.
-  bindPoint=turn(mat3(head)*normalize(vec3(p.x*1.4,max(p.y-.047,-.038),p.z)));
+  bindPoint=turn(mat3(head)*volume(p));
+ }else if(surface==10){
+  point=(head*vec4(p,1.)).xyz;
+  strand=turn(mat3(head)*rest);
+  normal=bindPoint=turn(mat3(head)*volume(p));
+ }else if(surface==11){
+  // Moustache and brows arrive already posed with the skin.
+  strand=turn(rest);
+  vec3 q=transpose(mat3(head))*(p-head[3].xyz);
+  normal=bindPoint=turn(mat3(head)*normalize(vec3(q.x*1.5,q.y*.1,q.z)));
  }
  // Bind-space coordinates follow the eye through both joint rotations.
  vec3 centre=rest.x>0.?eyeL:eyeR;
@@ -65,6 +91,18 @@ function setup(){
  position=pos;
  float depth=.71-pos.z;
  gl_Position=vec4(pos.xy*frame*camera.z,(1.1*depth-.36),depth);
+ int texel=gl_VertexID+aoBase;
+ ao=aoBase<0?vec2(1.):min(texelFetch(aoMap,ivec2(texel%1024,texel/1024),0).rg,1.);
+ coverage=1.;
+ if(surface>=10){
+  // Turn the ribbon towards the camera, at least about a pixel wide.
+  vec2 along=strand.xy/depth+pos.xy*strand.z/(depth*depth);
+  along/=max(length(along),1e-6);
+  float px=n.y*frame.y*camera.z/depth*viewport.y*.5;
+  float wide=max(px,.62);
+  coverage=min(px/wide,1.)*n.z;
+  gl_Position.xy+=vec2(-along.y,along.x)*n.x*wide/(viewport*.5)*depth;
+ }
  }`);
  shader(gl.FRAGMENT_SHADER,`
  precision highp float;
@@ -74,7 +112,11 @@ function setup(){
  uniform vec3 keyDirection;
  uniform bool floatingHead;
  uniform int lighting;
- uniform bool renderHD;
+ // Shadows come from the live depth map, or from traced rays in HD stills.
+ uniform bool shadowed,traced;
+ uniform bool clayOcclusion;
+ in vec2 ao;
+ in float coverage;
  uniform float verticalShift;
  uniform int mode;
  uniform vec4 mat;
@@ -92,32 +134,59 @@ function setup(){
  out vec4 frag;
  // Depth increases toward the light. Use a slope bias on grazing surfaces.
  float shadowDepth(vec2 uv){
-  return texture(occluders,uv).r;
+  float d=texture(occluders,uv).r;
+  return traced?d:.3*(1.-2.*d);
  }
  float contact(float ndl){
   vec3 p=lightSpace*(position-vec3(0.,.023+verticalShift,0.));
   vec2 uv=p.xy/.54+.5;
-  float z=p.z+.00048+.0011*(1.-ndl);
-  if(surface==4)return smoothstep(.0004,.006,shadowDepth(uv)-z);
+  float z=p.z+(traced?.00048:.0007)+(traced?.0011:.0017)*(1.-ndl);
+  if(surface==4||surface>=10){
+   // Light filters through the outer hairs before the locks block it.
+   float sum=0.;
+   for(int i=0;i<4;i++)sum+=smoothstep(.0006,.009,shadowDepth(uv+vec2(i&1,i>>1)*.004-.002)-z);
+   return sum*.25;
+  }
   // Search both sides of a shadow edge before choosing the penumbra.
   // A single centre ray would leave a hard outline at the hairline.
   float gap=0.;
-  vec2 disc=vec2(1.,0.);
+  // Rotate the live samples per pixel. Fewer taps then blend into a soft edge.
+  float turnBy=traced?0.:6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  int taps=traced?32:16;
+  vec2 disc=vec2(cos(turnBy),sin(turnBy));
   const mat2 stepAngle=mat2(-.73737,.67549,-.67549,-.73737);
   for(int i=0;i<9;i++){
    float r=.0035*sqrt(float(i)/8.);
    gap+=clamp(shadowDepth(uv+disc*r/.54)-z-r*(1.-ndl),0.,.030);
    disc=stepAngle*disc;
   }
+  if(!traced&&gap==0.)return 0.;
   float radius=clamp(.0011+gap*(lighting==0?.040:.024),.0011,.005);
   float amount=0.;
   for(int j=0;j<32;j++){
-   float r=radius*sqrt((float(j)+.5)/32.);
+   if(j>=taps)break;
+   float r=radius*sqrt((float(j)+.5)/float(taps));
    float d=shadowDepth(uv+disc*r/.54)-z;
    amount+=smoothstep(.0,.00065,d-r*(1.-ndl)*1.75);
    disc=stepAngle*disc;
   }
-  return amount/32.;
+  return amount/float(taps);
+ }
+ // Height of the knitted collar in millimetres. See portraitShape in hair.js.
+ float collar(vec3 mm){
+  vec2 q=normalize(vec2(mm.z+4.,mm.x));
+  return -86.75-23.5*q.x-6.75*(2.*q.x*q.x-1.);
+ }
+ // Relief from the colour map: pores, whiskers and knitted ribs.
+ vec3 relief(vec3 N,float amount){
+  vec2 du=dFdx(tex),dv=dFdy(tex);
+  const vec3 y=vec3(.25,.65,.1);
+  float h=dot(texture(img,tex).rgb,y);
+  vec2 slope=vec2(dot(texture(img,tex+du).rgb,y),dot(texture(img,tex+dv).rgb,y))-h;
+  slope=clamp(slope,-.12,.12);
+  vec3 px=dFdx(position),py=dFdy(position),a=cross(py,N),b=cross(N,px);
+  float det=dot(px,a);
+  return normalize(abs(det)*N-amount*sign(det)*(slope.x*a+slope.y*b));
  }
  void main(){
  if(floatingHead && (surface==9 || (surface==5 && bindPoint.y < -.041-.056*smoothstep(.016,.099,bindPoint.z))))discard;
@@ -135,8 +204,9 @@ function setup(){
  vec3 C=texture(img,tex).rgb;
  float gloss=pow(max(dot(N,H),0.),mix(120.,16.,mat.a));
  vec3 base=pow(C,vec3(2.2))*mat.rgb;
- vec3 col=base*(.58+.44*key+.17*fill+.10*N.y)+vec3(.95,.9,.82)*(.059*rim+.013*fres)+(.012*gloss*(1.-mat.a));
- float shadow=renderHD?contact(key):0.;
+ float shadow=shadowed?contact(key):0.;
+ float open=clayOcclusion?ao.r:ao.g;
+ vec3 col=base*((.58+.17*fill+.10*N.y)*mix(1.,open,.7)+.44*key*(1.-.8*shadow))+vec3(.95,.9,.82)*(.059*rim+.013*fres)+(.012*gloss*(1.-mat.a));
  // The fitted mesh ships with flat-colour eyes and mouth interiors.
  if(surface==1){
    float r=length(eye.xy);
@@ -179,56 +249,66 @@ function setup(){
      *smoothstep(0.,.33,sphere.z)*(1.-.44*lid);
    col*=1.-.31*shadow;
  }else if(surface==5){
+   vec3 mm=bindPoint*1000.;
+   float knit=smoothstep(-.25,.25,collar(mm)-mm.y)*step(mm.y,-60.);
+   if(mode==0)N=relief(N,mix(.0011,.0042,knit));
+   key=max(0.,dot(N,L));
    // Soft diffuse wrap with warmer shadow transitions and broad skin highlights.
    float l=dot(N,L);
-   float skin=smoothstep(.18,.46,C.r)*smoothstep(.0,.073,C.r-C.b);
+   float skin=smoothstep(.18,.46,C.r)*smoothstep(.0,.073,C.r-C.b)*(1.-knit);
    float bright=dot(C,vec3(.25,.65,.1));
    float oily=smoothstep(.38,.68,bright)*skin;
    // Approximate soft tissue by widening red's diffuse lobe. Light
    // through the ear and nostril rims is strongest with the key behind.
-   vec3 mm=bindPoint*1000.;
    float ear=smoothstep(64.,78.,abs(mm.x))*(1.-smoothstep(18.,48.,abs(mm.z)))
      *(1.-smoothstep(25.,51.,abs(mm.y)));
    float nose=smoothstep(110.,123.,mm.z)*(1.-smoothstep(6.,17.,abs(mm.y)));
    float through=max(-l,0.)*(.32*ear+.12*nose)*skin;
    vec3 sky=mix(vec3(.29,.25,.23),vec3(.48,.5,.57),N.y*.5+.5);
-   vec3 ambient=(sky+.16*fill)*bounce*(noir?.29:1.);
+   // The lids fold over in the resting pose, so ease occlusion off around the
+   // eyes. Light that bounces between nearby skin comes back warmer.
+   vec2 lidArea=(vec2(abs(mm.x),mm.y)-vec2(31.,35.))/vec2(23.,17.);
+   float cavity=mix(open,1.,.72*exp(-1.4*dot(lidArea,lidArea))*step(60.,mm.z));
+   vec3 occluded=mix(vec3(cavity),pow(vec3(cavity),vec3(.62,.92,1.)),skin);
+   vec3 ambient=(sky+.16*fill)*bounce*(noir?.29:1.)*mix(vec3(1.),occluded,.92);
    vec3 diffuse=mix(vec3(key),vec3(max(0.,(l+.46)/1.46),max(0.,(l+.24)/1.24),
       max(0.,(l+.18)/1.18)),skin);
    vec3 direct=lamp*diffuse*(noir?1.42:warm?.99:.74);
-   col=base*(ambient+direct*(1.-shadow*.72)+vec3(.063,.013,.005)*skin*(1.-key));
+   // Blood under the surface colours the edge of a shadow.
+   vec3 lit=1.-shadow*mix(vec3(.90),vec3(.74,.87,.90),skin);
+   col=base*(ambient*1.05+direct*lit*1.12+vec3(.063,.013,.005)*skin*(1.-key)*cavity);
    col+=through*vec3(.56,.074,.027)*(1.-.66*shadow);
    float nh=max(0.,dot(N,H));
-   float highlight=(.016*pow(nh,19.)+.031*pow(nh,83.))*(.13+.87*oily);
-   col+=lamp*highlight*(1.-shadow)+bounce*(.04*rim+.006*fres);
-   // Contact tone in the live view, replaced by geometry shadows in HD.
-   float hairline=103.-.014*pow(abs(mm.x-9.),2.);
-   float shade=smoothstep(hairline-12.,hairline+6.,mm.y)*smoothstep(55.,98.,mm.z);
-   float jaw=smoothstep(53.,79.,-mm.y)*(1.-smoothstep(83.,118.,-mm.y))
-      *smoothstep(-4.,29.,mm.z)*(1.-smoothstep(49.,79.,mm.z));
-   col*=1.-(shade*.30+jaw*.32)*(renderHD?.37:1.);
+   float highlight=(.019*pow(nh,17.)+.040*pow(nh,74.))*(.13+.87*oily)*(1.-knit);
+   col+=lamp*highlight*(1.-shadow)+bounce*(.04*rim+.006*fres)*cavity;
+   // Loose wool fibres catch light at a glancing angle.
+   col+=bounce*knit*(noir?.35:1.)*(.010*fres+.006*rim)*(.4+.6*cavity);
    // Lift deep shadows already baked into the eye sockets.
    vec2 orbit=(abs(tex-vec2(.50,.37))-vec2(.074,.0))*vec2(14.,19.);
    col+=vec3(.014,.009,.007)*exp(-dot(orbit,orbit))*skin;
- }else if(surface==4){
+ }else if(surface==4||surface>=10){
    vec3 T=normalize(strand);
    vec3 bulk=normalize(bindPoint);
    float sun=max(0.,dot(bulk,L));
-   float light=.31+.42*sun+.23*key+.10*fill+.13*bulk.y;
+   float direct=1.-.86*shadow,cavity=surface==11?1.:mix(.16,1.,smoothstep(.02,.72,open));
+   float light=(.31+.10*fill+.13*bulk.y)*cavity+(.52*sun+.26*key)*direct;
    // The texture runs across a lock. Mipmaps merge fine fibres as they
    // approach a pixel in width, including during rotation and GIF export.
    vec2 fibre=C.rg-.5;
    if(tex.x<0.)fibre=vec2(.04,0.);
    float h=dot(T,H)+.16*fibre.g;
+   // Two lobes: a tight white glint from the surface and, shifted towards the
+   // tip, a wide coloured one from light that has passed through the fibre.
    float shine=exp(-54.*(h-.09)*(h-.09));
    float soft=exp(-14.*(h+.24)*(h+.24));
    float edge=pow(max(0.,dot(bulk,kicker)),3.);
-   vec3 pigment=vec3(.052,.034,.022)*(1.+1.48*fibre.r);
-   vec3 glossHair=vec3(.037,.032,.028)*shine+vec3(.017,.009,.005)*soft;
-   col=(pigment*light*mix(bounce,lamp,sun)+lamp*glossHair*(.13+.64*sun+.23*key)*(1.+1.52*fibre.r)
-       +vec3(.041,.028,.018)*(.78*edge+.22*rim))*tex.y*(1.-.45*shadow);
+   vec3 pigment=(surface==11?vec3(.036,.0205,.0125):vec3(.041,.0228,.0120))*(1.+1.48*fibre.r);
+   vec3 glossHair=vec3(.043,.034,.027)*shine+vec3(.030,.0142,.0060)*soft;
+   if(surface==11)glossHair*=.8;
+   col=(pigment*light*mix(bounce,lamp,sun)+lamp*glossHair*(.13+.64*sun+.23*key)*(1.+1.52*fibre.r)*direct*(.35+.65*cavity)
+       +vec3(.041,.028,.018)*(.78*edge+.22*rim)*cavity)*tex.y;
  }else if(surface==9){
-   col=vec3(.0045,.0038,.0065)*(.58+.45*key+.12*fill)+.004*rim;
+   col=vec3(.0038,.0038,.0068)*((.58+.12*fill)*open+.6*key*(1.-shadow))+.004*rim*open;
  }else if(surface>=2){
    // Light entering the mouth falls off towards the corners and throat.
    vec3 mm=local*1000.;
@@ -254,9 +334,9 @@ function setup(){
     col=vec3(.013,.0026,.003)*(.36+.64*light);
    }
  }
- if(mode==0&&surface!=5&&surface!=4)col*=mix(bounce,lamp,key);
+ if(mode==0&&surface!=5&&surface!=4&&surface<10)col*=mix(bounce,lamp,key);
  if(mode==1){
- col=vec3(.71,.66,.58)*(.21+.65*key+.18*fill+.16*N.y)+.19*rim+.07*gloss;
+ col=vec3(.71,.66,.58)*((.27+.22*fill+.16*N.y)*open+.70*key*(1.-.9*shadow))+(.19*rim+.03*fres)*open+.07*gloss*(1.-shadow);
  }else if(mode==2){
  col=vec3(.48,.63,.57)*(.43+.52*key+.12*fill);
  }else if(mode==3){col=vec3(.016,.03,.029)*(.55+.6*key+.28*fill);
@@ -267,9 +347,10 @@ function setup(){
    float contrast=surface==5&&mode==0?1.:.28+1.27*key+.44*rim;
    col=vec3(pow(max(0.,y*contrast),1.08)*1.16);
  }
- frag=vec4(pow(max(col,vec3(0.)),vec3(1./2.2)),1.);
+ frag=vec4(pow(max(col,vec3(0.)),vec3(1./2.2)),coverage);
  }`);
  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);
+ uniforms.clear();occlusion=createOcclusion();gl.useProgram(program);
  gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
 }
 // A repeatable strip of pigment and highlight offsets shared by every lock.
@@ -296,6 +377,13 @@ async function texture(blob){
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
  const ext=gl.getExtension('EXT_texture_filter_anisotropic');if(ext)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
  return t;
+}
+async function pixels(blob){
+ const im=await createImageBitmap(blob),c=document.createElement('canvas');
+ c.width=c.height=1024;
+ const ctx=c.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(im,0,0,1024,1024);im.close();
+ return ctx.getImageData(0,0,1024,1024);
 }
 const SIZE={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16},TYPED={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
 async function parse(bytes,target,detail){
@@ -324,7 +412,10 @@ async function parse(bytes,target,detail){
   }
   return texture(new Blob([data(i.bufferView)],{type:i.mimeType}));
  }));
- const white=await texture(),cache=new Map();
+ // The moustache and brows are planted from the darkness of the skin map.
+ const skinImage=detail&&(doc.images||[]).find(i=>i.name==='Skin');
+ const skinMap=skinImage?await pixels(new Blob([skinDetail||data(skinImage.bufferView)],{type:skinImage.mimeType})):null;
+ const white=await texture(),cache=new Map(),groups=new Map();
  function buffer(type,src,usage=gl.STATIC_DRAW){const b=gl.createBuffer();gl.bindBuffer(type,b);gl.bufferData(type,src,usage);return b}
  const owner=new Map((doc.nodes||[]).map(n=>[n.mesh,n]));
  doc.meshes.forEach((mesh,mi)=>{
@@ -403,8 +494,16 @@ async function parse(bytes,target,detail){
      gl.vertexAttribPointer(4,1,gl.FLOAT,false,12,4);gl.enableVertexAttribArray(4);
     }
    }
-   if(surface===5)rig.fitted=portraitShape(rig.base,indices);
-   target.parts.push({vao,idx,indices,triangles,surface,tex:mat.baseColorTexture?textures[mat.baseColorTexture.index]:white,values:[...(mat.baseColorFactor||[1,1,1,1]).slice(0,3),mat.roughnessFactor??1]});
+   if(surface===5){
+    rig.fitted=portraitShape(rig.base,indices);
+    if(skinMap)rig.skin={indices,uv:read(a.TEXCOORD_0)};
+   }
+   const part={vao,idx,indices,triangles,surface,tex:mat.baseColorTexture?textures[mat.baseColorTexture.index]:white,values:[...(mat.baseColorFactor||[1,1,1,1]).slice(0,3),mat.roughnessFactor??1]};
+   target.parts.push(part);
+   // Primitives of the rigged mesh share vertices, and so share occlusion.
+   const group=groups.get(a.POSITION);
+   if(group)group.shared.push(part);
+   else groups.set(a.POSITION,{part,shared:[],count:doc.accessors[a.POSITION].count});
   }
  });
  const rig=target.rigs[0];
@@ -415,10 +514,12 @@ async function parse(bytes,target,detail){
    buffer(gl.ARRAY_BUFFER,array);
    gl.vertexAttribPointer(i,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(i);
   });
-  target.parts.push({vao:baseVAO,idx:{count:cap.indices.length,componentType:gl.UNSIGNED_SHORT},
+  const under={vao:baseVAO,idx:{count:cap.indices.length,componentType:gl.UNSIGNED_SHORT},
    indices:cap.indices,triangles:buffer(gl.ELEMENT_ARRAY_BUFFER,cap.indices),
-   surface:9,tex:white,values:[1,1,1,1]});
-  const {vertices,indices}=portraitHair();
+   surface:9,tex:white,values:[1,1,1,1]};
+  target.parts.push(under);
+  groups.set('base',{part:under,count:cap.positions.length/3});
+  const {vertices,indices,solid,strands}=portraitHair();
   const vao=gl.createVertexArray();gl.bindVertexArray(vao);
   buffer(gl.ARRAY_BUFFER,vertices);
   for(const [slot,size,offset] of [[0,3,0],[1,3,3],[2,2,6],[3,3,8]]){
@@ -429,13 +530,29 @@ async function parse(bytes,target,detail){
   for(let i=0,j=0;i<vertices.length;i+=11){
    hairPos[j++]=vertices[i];hairPos[j++]=vertices[i+1];hairPos[j++]=vertices[i+2];
   }
-  rig.hair={vao,count:indices.length,tex:fibreTexture(),positions:hairPos,indices};
+  rig.hair={vao,solid,surface:4,tex:fibreTexture(),positions:hairPos,indices};
+  rig.flyaways={...createFlyaways(strands),solid};
+  if(rig.skin)rig.whiskers=createWhiskers(rig,rig.skin.indices,rig.skin.uv,skinMap);
+  groups.set('hair',{part:rig.hair,count:vertices.length/11});
+  groups.set('flyaways',{part:rig.flyaways,count:strands.reduce((n,s)=>n+s.points.length/3*2,0)});
   rig.lids=new Float32Array(4);
   rig.lashes=createLashes(rig);
   // Keep the original model available in Clay and Mesh.
   const blocks=hairGLB(new Uint8Array(bytes),{vertices,indices},skinDetail);
   target.hairUrl=URL.createObjectURL(new Blob(blocks,{type:'model/gltf-binary'}));
  }
+ if(rig){
+  // Most shapes move a small part of the face. Keep only what changes.
+  rig.targets=rig.targets.map(t=>{
+   const at=[];
+   for(let i=0;i<t.length;i+=3)if(t[i]||t[i+1]||t[i+2])at.push(i);
+   const delta=new Float32Array(at.length*3);
+   at.forEach((i,k)=>{delta[3*k]=t[i];delta[3*k+1]=t[i+1];delta[3*k+2]=t[i+2]});
+   return {at:Uint32Array.from(at),delta};
+  });
+  pose(rig,0,true);
+ }
+ target.ao=occlusion.bake(rig?.hair?[...target.parts,rig.hair]:target.parts,rig,[...groups.values()]);
  target.ready=true;
 }
 // Calibrated landmarks on this GNM mesh, following the upper lid margin
@@ -522,6 +639,11 @@ function pose(rig,time,neutral=false){
   const v=sample(c,time);
   if(c.path==='weights')rig.weights.set(v);else if(c.path==='rotation')local[c.node]={...local[c.node],r:v};
  }
+ const eyes=follow.amount>0&&!rig.speech?aim():null;
+ if(eyes){
+  const head=rig.nodes[rig.headJoint],a=.12*eyes.x*eyes.k,b=.09*eyes.y*eyes.k;
+  local[head].r=product(local[head].r,product([0,Math.sin(a),0,Math.cos(a)],[Math.sin(b),0,0,Math.cos(b)]));
+ }
  // OpenXR gaze shapes move the lids only. Rotate the eyeball joints too.
  if(rig.gaze){
   const x=clamp(rig.gaze[0]+(rig.speech?.look||0),-.34,.34),y=rig.gaze[1];
@@ -538,8 +660,21 @@ function pose(rig,time,neutral=false){
    const pan=clamp(Math.atan2(R[2],R[10]),-.52,.52)*.5;
    const tilt=clamp(-Math.asin(clamp(R[6],-1,1)),-.34,.34)*.5;
    const target=product([0,Math.sin(pan),0,Math.cos(pan)],[Math.sin(tilt),0,0,Math.cos(tilt)]);
+   let look=null;
+   if(eyes){
+    // Bring the point of interest into head space, then turn eyes and lids.
+    const d=[Math.sin(eyes.x)*Math.cos(eyes.y),-Math.sin(eyes.y),Math.cos(eyes.x)*Math.cos(eyes.y)];
+    const [u,v,w]=[0,4,8].map(i=>R[i]*d[0]+R[i+1]*d[1]+R[i+2]*d[2]);
+    const ex=clamp(Math.atan2(u,w),-.5,.5),ey=clamp(-Math.asin(clamp(v,-1,1)),-.34,.34);
+    look=product([0,Math.sin(ex/2),0,Math.cos(ex/2)],[Math.sin(ey/2),0,0,Math.cos(ey/2)]);
+    for(const [name,value] of [['left',ex/.5],['right',-ex/.5],['up',-ey/.34],['down',ey/.34]])for(const side of ['l','r']){
+     const k=rig.names.indexOf('eyes_look_'+name+'_'+side);
+     if(k>=0)rig.weights[k]=rig.weights[k]*(1-eyes.k)+.75*eyes.k*Math.max(0,value);
+    }
+   }
    for(const node of rig.eyeNodes){
-    const q=captured?mid.map((v,k)=>.36*v+.64*target[k]):mid;
+    let q=captured?mid.map((v,k)=>.36*v+.64*target[k]):mid;
+    if(look)q=q.map((v,k)=>v+(look[k]-v)*eyes.k);
     const length=Math.hypot(...q);
     const fix=captured ? .012 : .035;
     const inward=node===left?-.016:.016;
@@ -549,7 +684,10 @@ function pose(rig,time,neutral=false){
   }
  }
  const {base,pos,nrm}=rig;pos.set(mode===0&&rig.fitted?rig.fitted:base);
- rig.targets.forEach((t,k)=>{const w=rig.speech?Math.min(1,rig.weights[k]+rig.extra[k]*(1-rig.speech.mask[k])):rig.weights[k]+rig.extra[k];if(w>1e-4)for(let i=0;i<pos.length;i++)pos[i]+=w*t[i]});
+ rig.targets.forEach((t,k)=>{const w=rig.speech?Math.min(1,rig.weights[k]+rig.extra[k]*(1-rig.speech.mask[k])):rig.weights[k]+rig.extra[k];if(w>1e-4)if(w>1e-4){
+  const {at,delta}=t;
+  for(let i=0,j=0;i<at.length;i++,j+=3){const p=at[i];pos[p]+=w*delta[j];pos[p+1]+=w*delta[j+1];pos[p+2]+=w*delta[j+2]}
+ }});
  if(rig.joints){
   const world=[];const get=n=>world[n]||(world[n]=rig.parent[n]<0?trs(local[n].t,local[n].r):mul(get(rig.parent[n]),trs(local[n].t,local[n].r)));
   const skin=rig.nodes.map((n,j)=>mul(get(n),rig.ibm.subarray(j*16,j*16+16)));
@@ -557,7 +695,12 @@ function pose(rig,time,neutral=false){
   const J=rig.joints,W=rig.jw,m=new Float32Array(12);
   for(let v=0;v<pos.length/3;v++){
    m.fill(0);
-   for(let k=0;k<4;k++){const w=W[v*4+k];if(!w)continue;const s=skin[J[v*4+k]];for(let e=0;e<12;e++)m[e]+=w*s[e+(e/3|0)]}
+   for(let k=0;k<4;k++){
+    const w=W[v*4+k];if(!w)continue;
+    const s=skin[J[v*4+k]];
+    m[0]+=w*s[0];m[1]+=w*s[1];m[2]+=w*s[2];m[3]+=w*s[4];m[4]+=w*s[5];m[5]+=w*s[6];
+    m[6]+=w*s[8];m[7]+=w*s[9];m[8]+=w*s[10];m[9]+=w*s[12];m[10]+=w*s[13];m[11]+=w*s[14];
+   }
    const x=pos[v*3],y=pos[v*3+1],z=pos[v*3+2];
    pos[v*3]=m[0]*x+m[3]*y+m[6]*z+m[9];pos[v*3+1]=m[1]*x+m[4]*y+m[7]*z+m[10];pos[v*3+2]=m[2]*x+m[5]*y+m[8]*z+m[11];
   }
@@ -575,10 +718,12 @@ function pose(rig,time,neutral=false){
   const a=ix[f]*3,b=ix[f+1]*3,c=ix[f+2]*3;
   const ux=pos[b]-pos[a],uy=pos[b+1]-pos[a+1],uz=pos[b+2]-pos[a+2],vx=pos[c]-pos[a],vy=pos[c+1]-pos[a+1],vz=pos[c+2]-pos[a+2];
   const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
-  for(const p of[a,b,c]){nrm[p]+=nx;nrm[p+1]+=ny;nrm[p+2]+=nz}
+  nrm[a]+=nx;nrm[a+1]+=ny;nrm[a+2]+=nz;nrm[b]+=nx;nrm[b+1]+=ny;nrm[b+2]+=nz;nrm[c]+=nx;nrm[c+1]+=ny;nrm[c+2]+=nz;
  }
  for(const [a,b] of rig.seams)for(let k=0;k<3;k++)nrm[a+k]+=nrm[b+k];
  for(const [a,b] of rig.seams)for(let k=0;k<3;k++)nrm[b+k]=nrm[a+k];
+ if(mode===0)rig.whiskers?.update();
+ poseVersion++;
  gl.bindBuffer(gl.ARRAY_BUFFER,rig.posBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,pos);
  gl.bindBuffer(gl.ARRAY_BUFFER,rig.nrmBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,nrm);
 }
@@ -602,10 +747,19 @@ function draw(exportSize=0,sticker=false,hd=null,captureGuide=false){
  if(!current.ready||!parts.length)return;
  const w=exportSize||canvas.clientWidth,h=exportSize||canvas.clientHeight;
  if(!w||!h)return;
- const dpr=exportSize?1:Math.min(devicePixelRatio,2.5,2600/Math.max(w,h));
+ const dpr=exportSize?1:Math.min(devicePixelRatio,2.5,2600/Math.max(w,h))*(animating?quality:1);
  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
+ const shadowed=mode<2;
+ if(shadowed&&!hd){
+  const rig=current.rigs[0],key=[current.file,poseVersion,mode,yaw,pitch,lighting].join();
+  if(key!==occlusion.key){
+   occlusion.key=key;
+   occlusion.matrix=lightMatrix(lights[lighting].key);
+   occlusion.cast(occlusion.live,mode===0&&rig?.hair?[...parts,rig.hair]:parts,rig,occlusion.matrix,yaw,pitch);
+  }
+  gl.useProgram(program);
+ }
  gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
- const loc=n=>gl.getUniformLocation(program,n);
  const rig=current.rigs[0];
  const z=Math.min(w*(rig ? 4.27 : 3.72),h*(rig ? 3.12 : 3.37));
  if(rig){
@@ -637,14 +791,17 @@ function draw(exportSize=0,sticker=false,hd=null,captureGuide=false){
  gl.uniform1i(loc('floatingHead'),!!split);
  gl.uniform1i(loc('lighting'),lighting);
  gl.uniform3fv(loc('keyDirection'),lights[lighting].key);
- gl.uniform1i(loc('renderHD'),!!hd);
- gl.uniform1i(loc('occluders'),hd?1:0);
- if(hd){
-  gl.uniform1f(loc('verticalShift'),shift);
-  gl.uniformMatrix3fv(loc('lightSpace'),false,hd.matrix);
-  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hd.texture);
-  gl.activeTexture(gl.TEXTURE0);
- }
+ gl.uniform1i(loc('shadowed'),shadowed);
+ gl.uniform1i(loc('traced'),!!hd);
+ gl.uniform1i(loc('clayOcclusion'),mode!==0);
+ gl.uniform1i(loc('occluders'),1);
+ gl.uniform1i(loc('aoMap'),2);
+ gl.uniform2f(loc('viewport'),canvas.width,canvas.height);
+ gl.uniform1f(loc('verticalShift'),shift);
+ gl.uniformMatrix3fv(loc('lightSpace'),false,hd?hd.matrix:occlusion.matrix||lightMatrix(lights[lighting].key));
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hd?hd.texture:occlusion.live.texture);
+ gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,current.ao);
+ gl.activeTexture(gl.TEXTURE0);
  gl.uniform2f(loc('frame'),z/w,z/h);
  gl.uniform1i(loc('surface'),0);
  if(mode===2){
@@ -657,22 +814,33 @@ function draw(exportSize=0,sticker=false,hd=null,captureGuide=false){
  gl.disable(gl.POLYGON_OFFSET_FILL)
  }
  gl.uniform1i(loc('mode'),mode);
+ if(rig?.hair&&mode===0){
+  // Hair first. It hides the scalp, which then costs no shading.
+  gl.uniform1i(loc('surface'),4);gl.uniform1i(loc('aoBase'),rig.hair.aoBase);
+  gl.bindTexture(gl.TEXTURE_2D,rig.hair.tex);
+  gl.bindVertexArray(rig.hair.vao);
+  gl.drawElements(gl.TRIANGLES,rig.hair.solid,gl.UNSIGNED_INT,0);
+ }
  for(const part of parts){
- gl.uniform1i(loc('surface'),part.surface);
+ gl.uniform1i(loc('surface'),part.surface);gl.uniform1i(loc('aoBase'),part.aoBase);
  gl.uniform4fv(loc('mat'),part.values);gl.bindVertexArray(part.vao);gl.bindTexture(gl.TEXTURE_2D,part.tex);
  if(mode===2)drawEdges(part);
  else gl.drawElements(gl.TRIANGLES,part.idx.count,part.idx.componentType,0)
  }
  if(rig?.hair&&mode===0){
-  gl.uniform1i(loc('surface'),4);
-  gl.bindTexture(gl.TEXTURE_2D,rig.hair.tex);
-  gl.bindVertexArray(rig.hair.vao);
-  gl.drawElements(gl.TRIANGLES,rig.hair.count,gl.UNSIGNED_INT,0);
   gl.uniform1i(loc('surface'),6);
   gl.bindVertexArray(rig.lashes.vao);
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   gl.depthMask(false);
   gl.drawElements(gl.TRIANGLES,rig.lashes.count,gl.UNSIGNED_SHORT,0);
+  gl.uniform1i(loc('surface'),11);gl.uniform1i(loc('aoBase'),-1);
+  if(rig.whiskers){
+   gl.bindVertexArray(rig.whiskers.vao);
+   gl.drawElements(gl.TRIANGLES,rig.whiskers.count,gl.UNSIGNED_INT,0);
+  }
+  gl.uniform1i(loc('surface'),10);gl.uniform1i(loc('aoBase'),rig.flyaways.aoBase);
+  gl.bindVertexArray(rig.flyaways.vao);
+  gl.drawElements(gl.TRIANGLES,rig.flyaways.count,gl.UNSIGNED_INT,0);
   gl.depthMask(true);gl.disable(gl.BLEND);
  }
 
@@ -681,6 +849,32 @@ const pointers=new Map(),clamp=(x,l,h)=>Math.min(h,Math.max(l,x));
 const modelButtons=[...document.querySelectorAll('#models button')];
 const looks=[...document.querySelectorAll('#looks button')];
 const seek=$('#seek'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+// Camera inertia, the eased reset and the expression blend share one loop.
+let glide=null,home=null,zoomGoal=null,tween=null;
+// Eye contact. x and y are the pointer's offset from the eyes in metres.
+const follow={on:false,amount:0,x:0,y:0,toX:0,toY:0};
+function aim(){
+ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+ const x=wrap(Math.atan2(follow.x,.3)-yaw),y=pitch-Math.atan2(follow.y,.3);
+ // Let go gradually when the camera moves round behind the shoulder.
+ const side=clamp((1.75-Math.abs(x))/.75,0,1);
+ return {x:clamp(x,-1.1,1.1),y:clamp(y,-.7,.7),k:follow.amount*side*side*(3-2*side)};
+}
+const followGap=()=>Math.abs(follow.toX-follow.x)+Math.abs(follow.toY-follow.y)+Math.abs(follow.on-follow.amount);
+const moving=()=>glide||home||zoomGoal!==null||tween||followGap()>.002;
+function settle(){
+ const last=tween;
+ glide=home=zoomGoal=tween=null;
+ follow.toX=follow.x;follow.toY=follow.y;follow.amount=+follow.on;
+ if(last)setSliders(last.to);
+}
+// Slow GPUs drop resolution while the picture moves. The last frame of any
+// movement is always drawn at full size.
+let quality=1,animating=false,slow=0;
+function pace(dt){
+ slow=dt>42?slow+1:Math.max(0,slow-2);
+ if(slow>14&&quality>.5){quality=Math.max(.5,quality*.8);slow=0}
+}
 let last=0,frame=0,speed=1,direction=1,neutral=false,selection=0;
 function hideHint(){$('#hint').style.opacity=0}
 function frameLabel(){
@@ -700,8 +894,39 @@ function updatePose(){
 }
 function tick(time){
  const dt=clamp(time-last,0,120);last=time;
+ if(frame)pace(dt);
  if(spinning)yaw+=dt*.00035;
- const rig=current.rigs[0];
+ const rig=current.rigs[0],turning=spinning||glide||home;
+ if(glide){
+  yaw+=glide.x*dt;tilt(glide.y*dt);
+  const fade=Math.exp(-dt/240);glide.x*=fade;glide.y*=fade;
+  if(Math.hypot(glide.x,glide.y)<.00004)glide=null;
+ }
+ if(home){
+  home.t=Math.min(1,home.t+dt/520);
+  const k=(1-home.t)**3;
+  yaw=home.yaw*k;pitch=home.pitch*k;offset=home.offset*k;scale=1+(home.scale-1)*k;
+  if(home.t===1)home=null;
+ }
+ if(zoomGoal!==null){
+  scale+=(zoomGoal-scale)*(1-Math.exp(-dt/55));
+  if(Math.abs(zoomGoal-scale)<.0015){scale=zoomGoal;zoomGoal=null}
+ }
+ const looking=followGap()>.002;
+ if(looking){
+  // Eyes jump and then settle. The head takes a little longer to catch up.
+  const k=1-Math.exp(-dt/75);
+  follow.x+=(follow.toX-follow.x)*k;follow.y+=(follow.toY-follow.y)*k;
+  follow.amount+=(follow.on-follow.amount)*k;
+  if(followGap()<=.002){follow.x=follow.toX;follow.y=follow.toY;follow.amount=+follow.on}
+ }
+ if(tween){
+  tween.t=Math.min(1,tween.t+dt/260);
+  const k=tween.t*tween.t*(3-2*tween.t),{from,to}=tween,values={};
+  for(const {label} of sliders)values[label]=from[label]+((to[label]||0)-from[label])*k;
+  if(tween.t===1)tween=null;
+  setSliders(values);
+ }else if(!performing&&rig&&(looking||turning&&follow.amount>0))updatePose();
  if(performing&&rig){
   // Reverse at the ends. The last captured head turn doesn't match frame one.
   clock+=direction*speed*dt/1000;
@@ -711,12 +936,14 @@ function tick(time){
   }
   updatePose();
  }
+ animating=!!(spinning||performing||moving());
  draw();
- frame=spinning||performing?requestAnimationFrame(tick):0;
+ frame=animating?requestAnimationFrame(tick):0;
 }
 function run(){
  cancelAnimationFrame(frame);
- if(spinning||performing){
+ frame=0;animating=false;
+ if(spinning||performing||moving()){
   last=performance.now();
   frame=requestAnimationFrame(tick);
  }
@@ -736,7 +963,12 @@ function perform(on){
  btn.setAttribute('aria-label',btn.title);
  run();
 }
-function reset(){spin(false);pitch=yaw=offset=0;scale=1;draw()}
+function reset(){
+ glide=zoomGoal=null;
+ home={yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch,offset,scale,t:reduced.matches?1:0};
+ spin(false);
+}
+function repaint(){if(follow.amount>0&&!performing&&!current.rigs[0]?.speech)updatePose();draw()}
 $('#spin').onclick=()=>spin(!spinning);
 $('#perform').onclick=()=>{hideHint();perform(!performing)};
 $('#reset').onclick=reset;
@@ -794,7 +1026,7 @@ async function show(name){
  window.cancelRender?.();
  window.closeVoice?.();
  const id=++selection,m=models[name];
- perform(false);spin(false);openPanel(false);
+ settle();perform(false);spin(false);openPanel(false);
  document.body.dataset.model=name;
  modelButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===name));
  setDownload(m);
@@ -815,7 +1047,7 @@ async function show(name){
   try{
    // Rapid model switches share one fetch and cannot replace a later selection.
    if(!m.pending){
-    const detail=m===models.gnm&&fetch('skin-detail.jpg?v=2').then(async r=>r.ok?new Uint8Array(await r.arrayBuffer()):null).catch(()=>null);
+    const detail=m===models.gnm&&fetch('skin-detail.jpg?v=3').then(async r=>r.ok?new Uint8Array(await r.arrayBuffer()):null).catch(()=>null);
     m.pending=fetchModel(m).then(bytes=>parse(bytes,m,detail)).finally(()=>{m.pending=null});
    }
    await m.pending;
@@ -889,13 +1121,40 @@ function showNotice(message){
  setTimeout(hideHint,3200);
 }
 
-function zoom(k){scale=clamp(scale*k,.68,3.35)}
+function zoom(k){home=zoomGoal=null;scale=clamp(scale*k,.68,3.35)}
+function easeZoom(k){
+ if(reduced.matches){zoom(k);repaint();return}
+ home=null;zoomGoal=clamp((zoomGoal??scale)*k,.68,3.35);
+ if(!frame)run();
+}
+// Aim at the pointer, or back at the camera once it leaves the page.
+$('#gaze').onclick=()=>{
+ follow.on=!follow.on;follow.toX=follow.toY=0;
+ if(follow.on)hideHint();
+ $('#gaze').setAttribute('aria-pressed',follow.on);
+ if(reduced.matches)follow.amount=+follow.on;
+ if(!frame)run();
+ if(reduced.matches)updatePose(),draw();
+};
+function watch(e){
+ if(!follow.on||e.pointerType==='touch'||$('#renderDialog').open||!$('#voice').hidden)return;
+ const box=canvas.getBoundingClientRect(),perMetre=Math.min(box.width*4.27,box.height*3.12)*scale/1.22;
+ follow.toX=clamp((e.clientX-box.left-box.width/2)/perMetre,-.5,.5);
+ follow.toY=clamp((box.top+box.height*.42-e.clientY)/perMetre,-.4,.4);
+ if(!frame)run();
+}
+window.addEventListener('pointermove',watch);
+document.documentElement.addEventListener('pointerleave',()=>{
+ if(follow.on){follow.toX=follow.toY=0;if(!frame)run()}
+});
 function tilt(y){pitch=clamp(pitch+y,-1.26,1.32)}
 function distance(){
  const [a,b]=pointers.values();return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
 }
+const velocity={x:0,y:0,time:0};
 canvas.onpointerdown=e=>{
- hideHint();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);spin(false)
+ hideHint();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);
+ glide=home=zoomGoal=null;velocity.x=velocity.y=0;spin(false)
 };
 canvas.onpointermove=e=>{
  const prev=pointers.get(e.pointerId);if(!prev)return;
@@ -904,18 +1163,27 @@ canvas.onpointermove=e=>{
  if(d>1)zoom(distance()/d);
  offset=clamp(offset-(e.clientY-prev.clientY)*.00019/scale,-.11,.12)
  }else{
- yaw+=(e.clientX-prev.clientX)*.008;tilt((e.clientY-prev.clientY)*.006);
+ const x=(e.clientX-prev.clientX)*.008,y=(e.clientY-prev.clientY)*.006,dt=Math.max(4,e.timeStamp-prev.timeStamp);
+ yaw+=x;tilt(y);
+ velocity.x+=(x/dt-velocity.x)*.45;velocity.y+=(y/dt-velocity.y)*.45;velocity.time=e.timeStamp;
  pointers.set(e.pointerId,e)
  }
- draw()
+ repaint()
 };
-canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId);
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
+ if(!pointers.delete(e.pointerId)||pointers.size||e.type!=='pointerup')return;
+ // Carry a flick on, but stop dead if the pointer was held still first.
+ if(!reduced.matches&&e.timeStamp-velocity.time<70&&Math.hypot(velocity.x,velocity.y)>.0004){
+  glide={x:clamp(velocity.x,-.012,.012),y:clamp(velocity.y,-.008,.008)};
+  if(!frame)run();
+ }
+};
 canvas.ondblclick=reset;
-canvas.onwheel=e=>{e.preventDefault();hideHint();zoom(Math.exp(-e.deltaY*.0012));draw()};
+canvas.onwheel=e=>{e.preventDefault();hideHint();easeZoom(Math.exp(-e.deltaY*.0012))};
 canvas.onkeydown=e=>{
  if(e.key===' '&&!$('#voice').hidden){e.preventDefault();return}
  const action={ArrowRight:()=>yaw+=.14,ArrowLeft:()=>yaw-=.14,ArrowUp:()=>tilt(-.1),ArrowDown:()=>tilt(.1),'+':()=>zoom(1.1),'=':()=>zoom(1.1),'-':()=>zoom(.91),Home:reset,' ':()=>spin(!spinning)}[e.key];
- if(typeof action==='function'){e.preventDefault();hideHint();action();draw()}
+ if(typeof action==='function'){e.preventDefault();hideHint();if(action!==reset)glide=home=null;action();repaint()}
 };
 // Expression sliders: friendly controls over GNM's named OpenXR shapes.
 // Two-way controls map the left half of the slider to the first set.
@@ -966,12 +1234,18 @@ function refresh(){
  rig.gaze=[values.Look*.26,-values['Look up']*.19];
  for(const button of $('#presets').children){
   const preset=PRESETS[button.textContent];
-  button.setAttribute('aria-pressed',sliders.every(s=>values[s.label]===(preset[s.label]||0)));
+  const goal=tween?.to||values;
+  button.setAttribute('aria-pressed',sliders.every(s=>(goal[s.label]||0)===(preset[s.label]||0)));
  }
  updatePose();draw();
 }
 function applyPreset(values){
  perform(false);neutral=true;
+ if(reduced.matches){tween=null;setSliders(values);return}
+ tween={from:Object.fromEntries(sliders.map(s=>[s.label,+s.input.value])),to:values,t:0};
+ refresh();run();
+}
+function setSliders(values){
  for(const {label,input} of sliders)input.value=values[label]||0;
  refresh();
 }
@@ -991,8 +1265,8 @@ function buildSliders(){
   number.setAttribute('aria-hidden','true');
   row.append(label,input,number);$('#sliders').append(row);
   sliders.push({label,input,pos:two?b:a,neg:two?a:{}});
-  input.oninput=()=>{perform(false);refresh()};
-  input.ondblclick=()=>{input.value=0;refresh()};
+  input.oninput=()=>{tween=null;perform(false);refresh()};
+  input.ondblclick=()=>{tween=null;input.value=0;refresh()};
  });
 }
 function openPanel(on){

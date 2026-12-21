@@ -96,7 +96,7 @@
   if(task||current!==models.gnm||!current.ready||mode!==0||!$('#voice').hidden)return;
   open(false);
   const rig=current.rigs[0],job=task={spin:spinning,play:performing};
-  spin(false);perform(false);
+  settle();spin(false);perform(false);
   title.textContent='Rendering '+lights[lighting].name;
   save.hidden=preview.hidden=true;progress.hidden=false;progress.value=.03;
   status.textContent='Tracing shadows…';close.textContent='Cancel';

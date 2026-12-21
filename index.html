@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
 <meta name="description" content="An interactive 3D self-portrait. Sculpt expressions, replay the GNM performance and download both models.">
-<link rel="stylesheet" href="studio.css?v=pose2">
+<link rel="stylesheet" href="studio.css?v=eyes1">
 </head>
 <body data-model="gnm">
 <header>
@@ -156,6 +156,7 @@
         <button aria-pressed="false"><i></i>Mesh</button>
       </div>
       <button id="express" class="gnm" aria-label="Expressions" title="Expressions" aria-expanded="false" aria-controls="expr"><svg viewBox="0 0 24 24"><path d="M5 4v16M12 4v16M19 4v16"/><circle cx="5" cy="14" r="2.2" fill="currentColor"/><circle cx="12" cy="8" r="2.2" fill="currentColor"/><circle cx="19" cy="16" r="2.2" fill="currentColor"/></svg><span>Expressions</span><span class="short">Pose</span></button>
+      <button class="icon gnm" id="gaze" aria-label="Eye contact" title="Eye contact" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 12q10-12.5 20 0-10 12.5-20 0Z"/><circle cx="12" cy="12" r="3.1" fill="currentColor"/></svg></button>
       <button class="icon" id="spin" aria-label="Auto-rotate" title="Auto-rotate" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M7 17C-2 14-1 6 12 6S26 16 11 17m3-4-4 4 4 4"/></svg></button>
       <button class="icon" id="reset" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.7 7M3.5 4.5V10H9"/></svg></button>
     </div>
@@ -173,13 +174,15 @@
 </aside>
 <div id="hint" role="status">Drag to rotate &nbsp;·&nbsp; Pinch or scroll to zoom</div>
 <script src="bust.js?v=1"></script>
-<script src="hair.js?v=crown1"></script>
-<script src="view.js?v=pose2"></script>
-<script src="lighting.js?v=1"></script>
+<script src="hair.js?v=collar1"></script>
+<script src="occlusion.js?v=1"></script>
+<script src="strands.js?v=1"></script>
+<script src="view.js?v=shade1"></script>
+<script src="lighting.js?v=2"></script>
 <script src="clips.js?v=pose1"></script>
 <script src="speech.js?v=pose1"></script>
 <script src="pose.js?v=1"></script>
 <script src="director.js?v=direct1"></script>
-<script src="voice.js?v=pose1"></script>
+<script src="voice.js?v=ease1"></script>
 </body>
 </html>

@@ -45,7 +45,9 @@ function portraitHair(){
    return q+f*(m+f*(3*(c[k]-q)-2*m-n+f*(2*(q-c[k])+m+n)));
   });
  }
- const vertices=[],indices=[];
+ // Locks come first in the index buffer, so the viewer can draw them alone and
+ // render the fine strands as ribbons. The GLB keeps both as tubes.
+ const vertices=[],indices=[],fineIndices=[],strands=[];
  // Turn the roots around an off-centre whorl, fading the twist out
  // before it reaches the forehead or the ears. Work in millimetres.
  function groom([x,y,z]){
@@ -61,11 +63,16 @@ function portraitHair(){
   const steps=(path.length-1)*(fine?2:4),sides=fine?3:6;
   const stride=fine?sides:sides+1;
   const length=(width<2 ? .81+.19*random() : .86+.14*random()),phase=6.28*random();
-  const centres=[];
-  for(let i=0;i<=steps;i++){
-   const t=i/steps,p=curve(path,t*length);
+  const at=t=>{
+   const p=curve(path,t*length);
    const wave=(fine?1.4:2.5)*sin(phase+t*11)*sin(PI*t);
-   centres.push(groom([p[0]+wave,p[1],p[2]+wave*.65]));
+   return groom([p[0]+wave,p[1],p[2]+wave*.65]);
+  };
+  const centres=Array.from({length:steps+1},(_,i)=>at(i/steps));
+  if(fine){
+   const n=(path.length-1)*4;
+   const points=Array.from({length:n+1},(_,i)=>at(i/n)).flat();
+   strands.push({points:Float32Array.from(points,v=>v*.001),radius:width*.001,shade});
   }
   let axis;
   for(let i=0;i<=steps;i++){
@@ -87,7 +94,7 @@ function portraitHair(){
     vertices.push(fine?-1:u,shade*(.38+.62*Math.min(1,t*3.7)),...tangent);
     if(i&&j<sides){
      const u=idx+j,v=idx+(j+1)%stride;
-     indices.push(u-stride,u,v-stride,u,v,v-stride);
+     (fine?fineIndices:indices).push(u-stride,u,v-stride,u,v,v-stride);
     }
    }
   }
@@ -227,11 +234,21 @@ function portraitHair(){
  // Looser, overlapping strands at the crown soften the line of the part.
  for(const group of [left,right]){
   for(let k=0;k<group.length-1;k++){
-   const raised=path=>path.map(([x,y,z],i)=>[x,y+[0,3,5,6,3,0,0][i],z]);
+   const raised=path=>path.map(([x,y,z],i)=>[x,y+[0,1,1.6,2,1,0,0][i],z]);
    wisps(raised(group[k]),raised(group[k+1]),16,3,.2);
   }
  }
- return {vertices:new Float32Array(vertices),indices:new Uint32Array(indices)};
+ // Close the wedge between the side sweep and the back, then cover the scalp
+ // above the shorter side's ear.
+ sweep([
+  [[10,126,-10],[-20,147,-8],[-55,132,-8],[-78,106,-8],[-85,75,-15],[-82,46,-28],[-82,15,-41]],
+  [[8,130,-26],[-24,144,-22],[-61,125,-20],[-81,95,-22],[-85,62,-30],[-82,30,-38],[-79,2,-44]]
+ ],17,4.2);
+ sweep([
+  [[58,122,2],[75,101,0],[81,79,-5],[80,60,-10],[78,45,-15],[76,33,-24],[75,20,-33]],
+  [[56,119,-25],[74,98,-27],[81,76,-31],[80,54,-35],[78,34,-39],[76,16,-42],[75,2,-44]]
+ ],17,4.1);
+ return {vertices:new Float32Array(vertices),indices:new Uint32Array(indices.concat(fineIndices)),solid:indices.length,strands};
 }
 
 // Millimetres in the fitted bind pose. Move only external skin, leaving
@@ -241,6 +258,12 @@ function portraitShape(base,skin){
  const ramp=(lo,hi,v)=>{const t=Math.max(0,Math.min(1,(v-lo)/(hi-lo)));return t*t*(3-2*t)};
  for(const i of new Set(skin)){
   const k=3*i,x=base[k]*1000,y=base[k+1]*1000,z=base[k+2]*1000,a=Math.abs(x);
+  // Raise the knitted collar off the skin and ease it back into the shoulders.
+  if(y<-62){
+   const radius=Math.hypot(x,z+4),c=(z+4)/radius,depth=-86.75-23.5*c-6.75*(2*c*c-1)-y;
+   const rise=.0019*ramp(-.6,1.6,depth)*ramp(20,5,depth)*ramp(-138,-128,y);
+   result[k]+=rise*x/radius;result[k+2]+=rise*c;
+  }
   if(z<60||y>0)continue;
   const front=ramp(60,100,z);
   const chin=front*ramp(-47,-83,y)*ramp(-107,-88,y);

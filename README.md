@@ -12,6 +12,7 @@ The viewer opens the animated **GNM Head**. Use [#scan](./#scan) for the origina
 - Choose **Photo**, **Clay** or **Mesh**. The orbit button spins either model independently of the recorded performance.
 - Play or pause the 42-frame performance, drag the timeline to a specific frame, or cycle through 1×, 0.5×, 0.25× and 2×. Playback reverses at the ends to avoid a sudden jump. Reduced-motion mode starts paused.
 - Open **Expressions** (the sliders icon on phones) during playback for a neutral starting point. Pause or scrub first to edit a captured frame. Try Grin, Wink, Shock, Doubt or Kiss, then adjust the 19 sliders. Double-click a slider to zero it. Reset clears all expressions and returns to neutral. Closing the panel keeps your pose. Press play to layer the sliders over the recording.
+- Turn on **Eye contact** (the eye icon) to have the portrait look at you. The gaze holds as you orbit and follows a mouse pointer, with a small turn of the head. It leaves Talk, HD stills and exported clips alone.
 - Use the camera button to save the current angle, surface and expression as a square transparent PNG up to 2048 × 2048. In GNM Photo mode the download arrow saves an animated GLB with 3D hair. Select Clay or Mesh to download the original GNM file. The Scan download is unchanged. The viewer’s eye shading, lighting, pose edits and wireframe are not baked into that file.
 
 The viewer uses WebGL 2 and has no external dependencies. To run it locally, serve this directory with `python3 -m http.server 8000` and open [localhost](http://localhost:8000/). For GitHub Pages, deploy the root of `main`.
@@ -26,11 +27,13 @@ Open [Perform](./#perform) or choose **Talk** on the animated head. Tap **Demo**
 
 ## Lighting and HD stills
 
-Tap the sun to switch between **Studio**, **Golden Hour** and **Noir**. The light direction, colour, eye reflections and hair sheen change together. The live shader approximates light scattering in skin with a wider red diffuse lobe and a warm glow through thinner areas. The selected look carries through to quick PNGs, GIFs, stickers and movies.
+Tap the sun to switch between **Studio**, **Golden Hour** and **Noir**. The light direction, colour, eye reflections and hair sheen change together. The key light casts live shadows from the hair, nose, chin and collar in Photo and Clay, including quick PNGs and clips. The live shader approximates light scattering in skin with a wider red diffuse lobe and a warm glow through thinner areas. The selected look carries through to quick PNGs, GIFs, stickers and movies.
 
 For a transparent still with ray-traced shadows, select **GNM → Photo**, close Voice, then choose **Sun → Render HD**. This holds the current pose, angle and zoom until you cancel or close the preview. Select **Save PNG** for a square image up to 2048 × 2048. Both the regular camera and HD export use the same resolution limit.
 
-[shadows.js](./shadows.js) traces parallel rays from the key light through the posed triangles in a worker on the device. WebGL filters the resulting depth map to soften shadows. The ray tracing covers direct shadows only. The live viewer and clips use the faster shading, and GLB files keep their own materials. Run `node tools/check_shadows.cjs` to test ray intersections and transforms.
+[shadows.js](./shadows.js) traces parallel rays from the key light through the posed triangles in a worker on the device. WebGL filters the resulting depth map to soften shadows. The ray tracing covers direct shadows only. The live viewer and clips use a 1024 × 1024 shadow map from [occlusion.js](./occlusion.js) instead, and GLB files keep their own materials. Run `node tools/check_shadows.cjs` to test ray intersections and transforms.
+
+On load, [occlusion.js](./occlusion.js) also measures how much open space surrounds each vertex, using depth maps from 56 directions. This darkens the scalp under the hair, the neck and the folds of the ears. It is baked in the resting pose and does not change with the expression. If the display falls below about 24 frames per second, the viewer lowers its resolution while the picture moves and returns to full size when it stops.
 
 ## Talk and export
 
@@ -63,7 +66,7 @@ Photo mode adds a small amount of depth around the moustache and rounds the chin
 
 During the last turn, the viewer blends the eyelids towards their positions in neighbouring frames to correct a prolonged squint. This affects playback and rendered images and clips. Manual blinks and the animation tracks in both GLBs stay unchanged.
 
-The 2048 × 2048 [skin map](./skin-detail.jpg) combines the multi-view texture with fine detail from a registered frontal frame of the original video. It includes additional hand-directed strands on the brows, lashes and moustache. The viewer falls back to the embedded texture if the detail map is unavailable. Both the Photo download and the command-line exporter include the refined geometry, skin texture and hair.
+The 2048 × 2048 [skin map](./skin-detail.jpg) combines the multi-view texture with fine detail from a registered frontal frame of the original video. It includes additional hand-directed strands on the brows, lashes and moustache. [clean_skin.py](./tools/clean_skin.py) then removes the hair that the video projection painted on the neck and jaw, rebuilds the hidden part of the neck, and adds the ribbed collar and zip. These areas are reconstructions. To rerun it, start from the uncleaned map with `git show 9fa0340:skin-detail.jpg > skin-source.jpg`. The viewer falls back to the embedded texture if the detail map is unavailable. Both the Photo download and the command-line exporter include the refined geometry, skin texture and hair.
 
 The viewer simulates skin highlights, corneal reflections and a soft shadow under the fringe. The lashes follow the upper lid as it closes. The distance between the lids controls how much light reaches each eye. The viewer blends the recorded eye rotations towards a common gaze direction. Talk adds small glances and blinks timed to the playback clock.
 
@@ -71,9 +74,11 @@ Lip movement controls the light on the teeth, tongue and gums. The jaw movement 
 
 ## 3D hair
 
+The viewer draws loose hairs, the moustache and the eyebrows as ribbons that face the camera ([strands.js](./strands.js)). A hair thinner than a pixel fades instead of breaking into dots. The moustache and brow hairs are rooted in the skin where the skin map is dark, so they move with each expression. In the GLB, the loose hairs are thin tubes and the moustache and brows remain part of the skin texture.
+
 [hair.js](./hair.js) uses hand-shaped guides to form a curved side part, an off-centre crown whorl and tapered ends. A fixed random seed keeps the fine strands in the same positions across reloads and exports. The viewer shades the overall volume and uses a filtered texture for the finer highlights. The hair moves with the head joint during playback. Clay and Mesh show the repaired bust without the added hairstyle. The exported GLB uses vertex colours and a standard material so lighting varies between viewers.
 
-To generate the same model offline, run `node tools/add_hair.cjs Face-Hair.glb` with Node 18 or newer. Choose an unused output path. Run `node tools/check_bust.cjs Face-Hair.glb` to check the exported hair and verify that the shoulder seam stays closed throughout the recording. Omit the path to test an in-memory export.
+To generate the same model offline, run `node tools/add_hair.cjs Face-Hair.glb` with Node 18 or newer. Choose an unused output path. Run `node tools/check_bust.cjs Face-Hair.glb` to check the exported hair and verify that the shoulder seam stays closed throughout the recording. Omit the path to test an in-memory export. Run `node tools/check_strands.cjs` to check the loose strands.
 
 ## Rebuild the GNM fit
 

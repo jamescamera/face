@@ -620,6 +620,7 @@
  window.closeVoice=closeVoice;
  $('#talk').onclick=()=>{
   rig=current.rigs[0];if(!rig)return;
+  settle();
   resume=performing;wasSpin=spinning;wasNeutral=neutral;
   hideHint();openPanel(false);spin(false);perform(false);
   panel.hidden=false;document.body.classList.add('voice-open');
