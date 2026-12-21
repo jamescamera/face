@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
 <meta name="description" content="An interactive 3D self-portrait. Sculpt expressions, replay the GNM performance and download both models.">
-<link rel="stylesheet" href="studio.css?v=pose1">
+<link rel="stylesheet" href="studio.css?v=pose2">
 </head>
 <body data-model="gnm">
 <header>
@@ -43,6 +43,11 @@
   <canvas tabindex="0" aria-label="3D portrait. Drag or use arrow keys to rotate, pinch or use plus and minus to zoom. Home resets the view."></canvas>
   <canvas id="marks" hidden aria-label="Facial motion guide"></canvas>
   <div id="info" role="status"><span>Loading portrait…</span><button hidden id="retry">Retry</button></div>
+  <section id="noGL" hidden>
+    <video controls playsinline loop preload="none" aria-label="Four-second split performance demo"></video>
+    <p>Interactive controls need WebGL 2. Try opening Face in Chrome or Safari.</p>
+    <div><a href="perform/Face-Beat.mp4" download>Save demo</a><a href="perform/">ComfyUI workflows</a></div>
+  </section>
 </main>
 <footer>
   <div id="identifier"><b>Self-portrait</b><span class="scan">Study 01 / Scan</span><span class="gnm">Study 01 / GNM</span></div>
@@ -169,7 +174,7 @@
 <div id="hint" role="status">Drag to rotate &nbsp;·&nbsp; Pinch or scroll to zoom</div>
 <script src="bust.js?v=1"></script>
 <script src="hair.js?v=crown1"></script>
-<script src="view.js?v=pose1"></script>
+<script src="view.js?v=pose2"></script>
 <script src="lighting.js?v=1"></script>
 <script src="clips.js?v=pose1"></script>
 <script src="speech.js?v=pose1"></script>

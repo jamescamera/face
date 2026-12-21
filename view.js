@@ -798,7 +798,18 @@ async function show(name){
  document.body.dataset.model=name;
  modelButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===name));
  setDownload(m);
- if(!gl){showError('WebGL 2 is unavailable. You can still download the model.',false);return}
+ if(!gl){
+  const fallback=name==='gnm';
+  $('#info').hidden=fallback;$('#noGL').hidden=!fallback;
+  if(fallback){
+   const movie=$('#noGL video');
+   if(!movie.src){movie.preload='auto';movie.src='perform/Face-Beat.mp4'}
+  }else{
+   $('#noGL video').pause();
+   showError('WebGL 2 is unavailable. You can still download the model.',false);
+  }
+  return;
+ }
  if(!m.ready){
   showError('Loading '+(name==='gnm'?'GNM Head':'scan')+'…',false);
   try{

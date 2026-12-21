@@ -396,3 +396,7 @@ body[data-light="2"] #light[aria-expanded=true] {background:var(--ink)}
 @media(max-width:370px),(max-height:520px) {
  #session button {min-width:36px;padding:0 6px;font-size:11px}
 }
+#noGL {position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:auto;text-align:center;padding:12px}
+#noGL video {max-width:min(100%,960px);max-height:68%;min-height:0;border-radius:16px;background:#050505}
+#noGL div {display:flex;gap:8px}
+#noGL a {background:var(--ink);color:white;padding:11px 15px;font-weight:600;font-size:13px;border-radius:24px}
