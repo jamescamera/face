@@ -62,7 +62,7 @@ function createPuppet(names,rest){
  }
  for(const k of order)p[k].bind||=p[k].home;
  const rods=[];
- const rod=(a,b,stiff=1)=>rods.push({a:p[a],b:p[b],l:gap(p[a].bind,p[b].bind),stiff,arm:/^(shoulder|elbow)[LR](elbow|hand)/.test(a+b)&&a.slice(-1)});
+ const rod=(a,b,stiff=1)=>rods.push({a:p[a],b:p[b],l:gap(p[a].bind,p[b].bind),stiff,arm:/^(shoulder|elbow)[LR](elbow|hand)/.test(a+b)&&a.slice(-1),leg:/^(hip|knee)[LR](knee|foot)/.test(a+b)&&a.slice(-1)});
  for(const s of ['L','R']){
   rod('hips','hip'+s);rod('mid','hip'+s);rod('mid','shoulder'+s);rod('neck','shoulder'+s);
   rod('shoulder'+s,'elbow'+s,.75);rod('elbow'+s,'hand'+s,.75);rod('hand'+s,'tip'+s);
@@ -78,7 +78,34 @@ function createPuppet(names,rest){
  for(const s of ['L','R']){prop('hip'+s,'foot'+s,.34);prop('shoulder'+s,'hand'+s,.3);prop('elbow'+s,'tip'+s,.62);prop('hips','knee'+s,.55)}
  const feet=['L','R'].map(s=>({s,ankle:p['foot'+s],hip:p['hip'+s],knee:p['knee'+s],planted:true,step:null,flat:1,
   length:gap(p['hip'+s].bind,p['knee'+s].bind)+gap(p['knee'+s].bind,p['foot'+s].bind)}));
- const S={points:p,feet,support:1,stand:[0,0],g:[0,-1,0],held:new Map(),walls:{x:2,top:3.4},time:0,shock:0,landed:0,brace:false,fly:null,reach:{L:1,R:1}};
+ const S={points:p,feet,support:1,stand:[0,0],g:[0,-1,0],held:new Map(),walls:{x:2,top:3.4},time:0,shock:0,landed:0,brace:false,fly:null,reach:{L:1,R:1},stride:{L:1,R:1}};
+ // Extension has its own inertia. A tug should stretch the sleeve first,
+ // carry his weight second, then let the cuff spring past its resting point.
+ const elastic=[];
+ for(const {s,length} of feet){
+  const shoulder=p['shoulder'+s],elbow=p['elbow'+s],hand=p['hand'+s];
+  elastic.push({s,from:shoulder,end:hand,tip:p['tip'+s],span:gap(shoulder.bind,elbow.bind)+gap(elbow.bind,hand.bind),ratio:S.reach,max:2.6,v:0},
+   {s,from:p['hip'+s],end:p['foot'+s],span:length,ratio:S.stride,max:1.68,v:0});
+ }
+ function stretch(dt){
+  for(const band of elastic){
+   const {s,from,span,tip,ratio}=band;
+   let goal=1;
+   for(const h of S.held.values()){
+    if(h.point!==band.end&&h.point!==tip)continue;
+    const length=gap(h.goal,from.home)-(h.point===tip?gap(tip.bind,band.end.bind):0);
+    goal=clamp(1+(length/span-1)*.82,1,band.max);
+    // Do not pass a discontinuous pointer jump through the shoulder.
+    if(goal>ratio[s])ratio[s]+=(goal-ratio[s])*.55;
+    if(goal>1)break;
+   }
+   const pull=goal>ratio[s];
+   band.v+=((goal-ratio[s])*(pull?1500:340)-band.v*(pull?58:20))*dt;
+   ratio[s]=clamp(ratio[s]+band.v*dt,.9,band.max);
+   if(Math.abs(ratio[s]-1)<.0005&&Math.abs(band.v)<.006&&goal===1){ratio[s]=1;band.v=0}
+  }
+ }
+ S.relax=()=>{for(const b of elastic){b.ratio[b.s]=1;b.v=0}};
  const floorOf=q=>q.name.startsWith('foot')?p.footL.bind[1]:q.name==='crown'?.1:.065;
  function plant(f){f.planted=true;f.step=null;f.ankle.x[1]=f.ankle.was[1]=f.ankle.bind[1]}
  // In the air his body follows S.fly, and everything loose trails behind it.
@@ -107,6 +134,7 @@ function createPuppet(names,rest){
  function tick(dt){
   if(S.fly){soar(dt);return}
   S.time+=dt;
+  if(!S.brace)stretch(dt);
   const t=S.time,busy=[...S.held.values()].map(h=>h.point);
   // Braced, he stays on his feet however he is posed.
   const grounded=S.brace?2:feet.filter(f=>f.planted||f.step).length;
@@ -120,7 +148,7 @@ function createPuppet(names,rest){
   for(const f of feet){
    if(busy.includes(f.ankle)){f.planted=false;f.step=null;continue}
    const goal=[f.ankle.bind[0]+S.stand[0],f.ankle.bind[1],f.ankle.bind[2]+S.stand[1]],a=f.ankle.x;
-   const reach=gap(f.hip.x,a)/f.length,other=feet.find(o=>o!==f);
+   const reach=gap(f.hip.x,a)/(f.length*S.stride[f.s]),other=feet.find(o=>o!==f);
    if(f.step){
     const e=f.step;e.t=Math.min(1,e.t+dt/.30);
     const k=e.t*e.t*(3-2*e.t);
@@ -203,7 +231,7 @@ function createPuppet(names,rest){
    for(const r of rods){
     const d=sub(r.b.x,r.a.x),l=Math.hypot(...d)||1e-6,wa=weight(r.a),wb=weight(r.b);
     if(wa+wb===0)continue;
-    const k=(l-r.l*(r.arm?S.reach[r.arm]:1))/l*r.stiff/(wa+wb);
+    const k=(l-r.l*(r.arm?S.reach[r.arm]:r.leg?S.stride[r.leg]:1))/l*r.stiff/(wa+wb);
     r.a.x=add(r.a.x,d,k*wa);r.b.x=add(r.b.x,d,-k*wb);
    }
    for(const r of props){
@@ -267,8 +295,8 @@ function createSkeleton(names,rest,parents){
   fingers[s]=['thumb','index','middle','ring','pinky'].map((f,k)=>({k,joints:[1,2,3,4].map(i=>s+'_hand_'+f+'_'+i),
    axis:unit(vec.cross(unit(sub(at(f+'_4'),at(f+'_2'))),palm))}));
  }
- return {out,update(S,head,curl){
-  most=S.fly?4.5:1.6;
+ return {out,update(S,head,curl,headScale=1){
+  most=S.fly?4.5:Math.max(1.6,S.reach.L+.1,S.reach.R+.1,S.stride.L+.1,S.stride.R+.1);
   const p=S.points,x=k=>p[k].x;
   const pelvis=spinTo.times(spinTo.frame(sub(x('mid'),x('hips')),sub(x('hipL'),x('hipR'))),pelvis0);
   const chest=spinTo.times(spinTo.frame(sub(x('neck'),x('mid')),sub(x('shoulderL'),x('shoulderR'))),chest0);
@@ -279,7 +307,9 @@ function createSkeleton(names,rest,parents){
   set('spine_2',x('mid'),middle);
   set('spine_3',between('spine_3','mid',middle,'spine_2','neck',chest,'neck'),spinTo.mix(pelvis,chest,.8));
   bone('neck','head',x('neck'),x('head'),chest);
-  for(const n of ['head','left_eye','right_eye'])set(n,n==='head'?x('head'):add(x('head'),spinTo.on(head,sub(R0(n),R0('head')))),head);
+  // Scale about the head joint, retaining the portrait's neck weights.
+  const skull=headScale===1?head:head.map(v=>v.map(b=>b*headScale));
+  for(const n of ['head','left_eye','right_eye'])set(n,n==='head'?x('head'):add(x('head'),spinTo.on(skull,sub(R0(n),R0('head')))),skull);
   for(const [s,q] of [['left','L'],['right','R']]){
    const collar=add(x('neck'),spinTo.on(chest,sub(R0(s+'_shoulder'),R0('neck'))));
    const c=bone(s+'_shoulder',s+'_arm',collar,x('shoulder'+q),chest);
@@ -379,6 +409,9 @@ async function createBody(rig,gnm){
  const P=puppet.points,look={x:0,y:0,z:0,vx:0,vy:0,vz:0,toX:0,toY:0},curl={L:.30,R:.30};
  const shapes=Object.fromEntries(CONTROLS.map(([label,a,b])=>[label,b?[b,a]:[a,{}]]));
  const FACES={
+  strain:{'Puff cheeks':.96,'Brows down':.52,Blink:.42,'Press lips':.52},
+  guilty:{Smile:.28,'Wide eyes':.84,'Brows up':.91,'Press lips':.36},
+  relief:{Smile:.62,Blink:.65,'Jaw open':.36,Oo:.49},
   calm:{Smile:.22,'Brows up':.06},
   held:{'Brows up':.75,'Wide eyes':.35,'Jaw open':.16,Oo:.22},
   whoa:{'Brows up':1,'Wide eyes':.65,'Jaw open':.62,Oo:.2},
@@ -457,12 +490,13 @@ async function createBody(rig,gnm){
   }
   if(!best)return false;
   if(self.scene)best.name=HANDLES[best.name]||best.name;
+  else if(best.name.startsWith('tip'))best.name='hand'+best.name.slice(-1);
   const taken=[...puppet.held].find(([,h])=>h.point===P[best.name]);
   if(taken&&!taken[1].pinned)return false;
   if(taken)puppet.held.delete(taken[0]);
   const point=P[best.name],at=project(point.x);
   puppet.held.set(e.pointerId,{point,part:best.part,depth:at.depth,dx:at.x-x,dy:at.y-y,x,y,far:0,time:performance.now(),goal:point.x.slice()});
-  mood=null;wake();
+  mood=null;self.restUntil=when+4;wake();
   return true;
  }
  function drag(e){
@@ -478,7 +512,7 @@ async function createBody(rig,gnm){
  function drop(e){
   const h=puppet.held.get(e.pointerId);
   if(!h)return false;
-  puppet.held.delete(e.pointerId);
+  puppet.held.delete(e.pointerId);self.restUntil=when+5;
   // In the game he stays as you leave him.
   if(self.scene){puppet.held.set('pin '+h.point.name,{point:h.point,goal:h.point.x.slice(),pinned:true});wake();return true}
   if(e.type==='pointerup'&&h.far<9&&performance.now()-h.time<260)poke(h);
@@ -504,9 +538,9 @@ async function createBody(rig,gnm){
   if(self.scene)[g[0],g[1],g[2]]=self.scene.g||[0,-1,0];
   else if(!sense.on&&dt>.004){const [x,y]=shaken(dt);g[0]+=x;g[1]+=y}
   puppet.g=unturned(g);
-  puppet.walls.x=self.scene?self.scene.halfWidth:Math.max(.42,camera.w*BODY_VIEW.distance/(camera.z||1)/Math.min(1,camera.framing)-.10);
+  puppet.walls.x=self.scene?self.scene.halfWidth:Math.max(.42,camera.w*BODY_VIEW.distance/(camera.z||1)/Math.min(1,camera.framing)-.12);
   const before=P.head.x.slice();
-  puppet.step(dt);
+  if(self.scene?.drive)self.scene.drive(dt);else puppet.step(dt);
   const v=vec.sub(P.head.x,before).map(d=>d/Math.max(dt,.004)),accel=vec.sub(v,headV);headV=v;
   dizzy=Math.max(0,dizzy-dt*.34);
 
@@ -515,7 +549,8 @@ async function createBody(rig,gnm){
   let tx=0,ty=0;
   const face3=unturned([0,0,1]);
   let to=vec.add([0,0,0],face3,4);
-  if(hold&&!hold.point.name.startsWith('crown')&&!hold.point.name.startsWith('head')){
+  if(self.scene?.focus)to=vec.sub(self.scene.focus,P.head.x);
+  else if(hold&&!hold.point.name.startsWith('crown')&&!hold.point.name.startsWith('head')){
    to=vec.add(vec.sub(hold.point.x,P.head.x),face3,.75);
   }else to[1]+=camera.centre[1]-P.head.x[1];
   tx=clamp(Math.atan2(to[0],to[2]),-1.05,1.05);
@@ -563,10 +598,10 @@ async function createBody(rig,gnm){
   }
   pose(rig,0,true);posed=mode;
  }
- function paint(exportSize=0){
+ function paint(exportSize=0,pixelRatio=0){
   const w=exportSize||canvas.clientWidth,h=exportSize||canvas.clientHeight;
   if(!w||!h)return;
-  const dpr=exportSize?1:Math.min(devicePixelRatio,2.5,2600/Math.max(w,h))*(animating?quality:1);
+  const dpr=exportSize?1:pixelRatio||Math.min(devicePixelRatio,2.5,2600/Math.max(w,h))*(animating?quality:1);
   const W=Math.round(w*dpr),H=Math.round(h*dpr);
   if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
   if(posed!==mode)expression();
@@ -577,8 +612,10 @@ async function createBody(rig,gnm){
   self.scene?.frame(cam);
   const turn=self.scene?.head?.(look)||spinTo.times(spinTo.times(spinTo.about([0,1,0],look.y),spinTo.about([1,0,0],look.x)),spinTo.about([0,0,1],look.z));
   gl.useProgram(shader.p);fallback();
-  upload(skeleton.update(puppet,turn,curl));
-  const all=[...headParts,...clothes],matrix=lightMatrix(lights[lighting].key),shadowed=mode<2;
+  upload(skeleton.update(puppet,turn,curl,self.scene?.headScale));
+  const keeper=self.scene?.keeper,bellhop=self.scene?.bellhop,arcade=keeper||bellhop;
+  const light=arcade?0:lighting,surfaceMode=arcade?0:mode;
+  const all=[...headParts,...clothes],matrix=lightMatrix(lights[light].key),shadowed=surfaceMode<2&&!arcade;
   if(shadowed)shade.cast(shade.live,[...skins,...clothes],null,matrix,yaw,pitch,cam.centre);
   const loc=shader.loc;
   gl.useProgram(shader.p);
@@ -589,9 +626,9 @@ async function createBody(rig,gnm){
   gl.uniform4f(loc('camera'),yaw,pitch,cam.framing,cam.shift);
   gl.uniform3fv(loc('origin'),cam.centre);gl.uniform3fv(loc('sway'),sway);
   gl.uniform1i(loc('bones'),3);gl.uniform1f(loc('shiftScale'),info.head.scale);
-  gl.uniform1i(loc('floatingHead'),0);gl.uniform1i(loc('lighting'),lighting);
-  gl.uniform3fv(loc('keyDirection'),lights[lighting].key);
-  gl.uniform1i(loc('shadowed'),shadowed);gl.uniform1i(loc('traced'),0);gl.uniform1i(loc('clayOcclusion'),mode!==0);
+  gl.uniform1i(loc('floatingHead'),0);gl.uniform1i(loc('lighting'),light);gl.uniform1i(loc('keeper'),!!keeper);gl.uniform1i(loc('bellhop'),!!bellhop);
+  gl.uniform3fv(loc('keyDirection'),lights[light].key);
+  gl.uniform1i(loc('shadowed'),shadowed);gl.uniform1i(loc('traced'),0);gl.uniform1i(loc('clayOcclusion'),surfaceMode!==0);
   gl.uniform1i(loc('occluders'),1);gl.uniform1i(loc('aoMap'),2);
   gl.uniform2f(loc('viewport'),W,H);gl.uniform1f(loc('verticalShift'),cam.shift);
   gl.uniformMatrix3fv(loc('lightSpace'),false,matrix);
@@ -604,20 +641,21 @@ async function createBody(rig,gnm){
    gl.uniformMatrix4fv(loc('place'),false,part.surface<0?identity:place);
    gl.bindVertexArray(part.vao);
   };
-  if(mode===2){
+  if(surfaceMode===2){
    gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.uniform1i(loc('mode'),3);
    for(const part of all){show(part,part.surface<0?part.surface:0);gl.drawElements(gl.TRIANGLES,part.idx.count,part.idx.componentType,0)}
    gl.disable(gl.POLYGON_OFFSET_FILL);
   }
-  gl.uniform1i(loc('mode'),mode);
-  if(mode===0){
+  gl.uniform1i(loc('mode'),surfaceMode);
+  if(surfaceMode===0){
    show(rig.hair);gl.bindTexture(gl.TEXTURE_2D,rig.hair.tex);
    gl.drawElements(gl.TRIANGLES,rig.hair.solid,gl.UNSIGNED_INT,0);
   }
   for(const part of all){
+   if(keeper&&part.surface===-2)continue; // Glove geometry covers the wrists.
    if(part===clothes[0]){gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,ao);gl.activeTexture(gl.TEXTURE0)}
    show(part);gl.uniform4fv(loc('mat'),part.values);gl.bindTexture(gl.TEXTURE_2D,part.tex);
-   if(mode===2)drawEdges(part);
+   if(surfaceMode===2)drawEdges(part);
    else gl.drawElements(gl.TRIANGLES,part.idx.count,part.idx.componentType,0);
   }
   if(self.scene){self.scene.solid(cam);gl.useProgram(shader.p);fallback()}
@@ -625,7 +663,7 @@ async function createBody(rig,gnm){
   gl.depthMask(false);
   if(shadowed&&pitch>-.12&&!self.scene?.air){show(floor,-6,-1);gl.uniform4f(loc('soles'),P.footL.x[0],P.footL.x[2],P.footR.x[0],P.footR.x[2]);
    gl.uniform2f(loc('lifted'),P.footL.x[1],P.footR.x[1]);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
-  if(mode===0){
+  if(surfaceMode===0){
    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,gnm.ao);gl.activeTexture(gl.TEXTURE0);
    show(rig.lashes,6,-1);gl.drawElements(gl.TRIANGLES,rig.lashes.count,gl.UNSIGNED_SHORT,0);
    if(rig.whiskers){show(rig.whiskers,11,-1);gl.drawElements(gl.TRIANGLES,rig.whiskers.count,gl.UNSIGNED_INT,0)}
@@ -655,7 +693,7 @@ async function createBody(rig,gnm){
   },
   leave(){
    window.removeEventListener('devicemotion',motion);sense.on=false;sense.down=[0,-1,0];sense.base=null;dizzy=0;
-   puppet.held.clear();rig.speech=null;rig.extra.fill(0);yaw=pitch=offset=0;scale=1;
+   puppet.held.clear();puppet.relax();mood=null;rig.speech=null;rig.extra.fill(0);yaw=pitch=offset=0;scale=1;
   },
   async tilt(){
    try{

@@ -64,7 +64,7 @@ Characters and questions live in [people.js](./people.js), one line per characte
 
 ## Body
 
-Choose **Body**, or open [the page there](./#body), for a very lanky full-length version of the same portrait. Drag any part of him to pull him about, lift him off the floor or drop him. A quick tap pokes him, and dragging empty space orbits. On a phone he also leans, stumbles and flails as you tilt or shake it. iPhones ask for permission first, through **Tilt to move him**. On a computer, shaking the browser window does the same.
+Choose **Body**, or open [the page there](./#body), for a very lanky full-length version of the same portrait. Drag any part of him to pull him about, lift him off the floor or drop him. Pull a wrist or a boot past its normal reach and let go to feel the spring. You can stretch both arms at once. A quick tap pokes him, and dragging empty space orbits. On a phone he also leans, stumbles and flails as you tilt or shake it. iPhones ask for permission first, through **Tilt to move him**. On a computer, shaking the browser window does the same.
 
 [body.js](./body.js) is a small spring-and-rod puppet that drives the skeleton on the graphics card. The head is the animated portrait, with its own hair, eyes and expressions. The body underneath is Google’s [GNM Body](https://google.github.io/GNM/body/) (Apache-2.0) with its limb bones lengthened. His proportions and clothes are invented, not measured. Motion readings are used on the device and never stored or sent.
 
@@ -88,7 +88,29 @@ Choose **Fling**, or open [the game](./#fling). Drag anywhere to pull the lanky 
 - Blue hooks slide and yellow ones break. Pink pads bounce him, and spiky balls knock him off his hook.
 - The goo spits him out once per climb. The second time ends it.
 
-[fling.js](./fling.js) starts with the rules, which need no browser, followed by the drawing and controls. The best climb stays in this browser. Run `node tools/check_fling.cjs` after changing the rules or the puppet. Three simulated players of different skill climb as far as they can, and it checks that the dotted path matches the real flight. [kit.js](./kit.js) holds the sounds, camera and sharing that both lanky games use.
+[fling.js](./fling.js) starts with the rules, which need no browser, followed by the drawing and controls. The best climb stays in this browser. Run `node tools/check_fling.cjs` after changing the rules or the puppet. Three simulated players of different skill climb as far as they can, and it checks that the dotted path matches the real flight. [kit.js](./kit.js) holds the sounds, camera and sharing for the three full-body games.
+
+## Keeper
+
+Open [Keeper](./#keeper) and choose **Kick off**. Tap or click the ring before the ball arrives. The nearest glove stays up for the shot. Slide to follow a curling ball, or tap both rings in a double save. Each miss costs one of your three lives.
+
+- A centred save in the final 0.3 seconds, when the ring turns pink, scores double. Every three consecutive saves raise the multiplier, up to 5×.
+- Each round has five shots. The gold ball counts double and restores one missing life. Keep a clean sheet for another 500 points.
+- On a keyboard use **Q A Z** on the left and **E D C** on the right, from top to bottom. **P** or **Escape** pauses and resumes. Switching away from the browser pauses a live match.
+- At full time, share or download a match card with your score, streak and best save. The high score stays in this browser. The pose is kept in memory for the current match.
+
+[keeper.js](./keeper.js) runs the shots and drives the existing skeleton. [stadium.js](./stadium.js) draws the ground, gloves, balls and match card. [match.js](./match.js) connects the controls, HUD and sound. Run `node tools/check_keeper.cjs` to check shot timing, scoring, glove alignment and recovery on narrow and wide goals.
+
+## Lift Off
+
+Choose **Lift** or [go straight to Hotel Yoshi](./#lift). You've got 30 seconds to power a hotel lift by farting. Hold anywhere in the lift or hold **Space** while the cat sleeps. Keep an eye on his ears.
+
+- When the amber **!** appears, let go for an extra floor. Wait for the next snore before you start again. Three clean escapes in a row earn a double-speed rainbow fart.
+- If Yoshi catches you, he rings the bell and drops the lift two floors. Release and wait for him to nod off.
+- **P** or **Escape** pauses and resumes the ride. Switching away also pauses. Sound and your best floor are remembered in this browser.
+- At checkout you can share or download the hotel incident report, including your longest fart. Share the challenge link to give a friend the same sequence of catnaps and a floor to beat.
+
+[lift.js](./lift.js) runs the clock, reactions and pose. [hotel.js](./hotel.js) draws the lift, Yoshi and the report. [bellhop.js](./bellhop.js) handles input, sound and the 3D portrait. Run `node tools/check_lift.cjs` for the timing, scoring, pose and pause checks.
 
 ## Copy my face
 

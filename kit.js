@@ -1,13 +1,14 @@
 'use strict';
 
-// Shared by the two games: small synthesised sounds, shader set-up and the
+// Shared by the games: small synthesised sounds, shader set-up and the
 // camera that matches the lanky figure's.
 const Kit={
- // One switch for both games, remembered in this browser.
+ // One switch for all games, remembered in this browser.
  sound:(()=>{
   let audio=null,on=true;
   try{on=localStorage.getItem('face-sound')!=='off'}catch{/* Private browsing. */}
   const kit={
+   get context(){return on?audio:null},
    wake(){
     if(!on)return;
     try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume?.()}catch{audio=null}
@@ -28,8 +29,8 @@ const Kit={
     s.buffer=b;f.type='lowpass';f.frequency.setValueAtTime(from,t);f.frequency.exponentialRampToValueAtTime(to,t+length);g.gain.value=gain;
     s.connect(f).connect(g).connect(audio.destination);s.start();
    },
-   button(){
-    const b=$('#wallSound'),show=()=>b.setAttribute('aria-pressed',on);
+   button(b=$('#wallSound')){
+    const show=()=>b.setAttribute('aria-pressed',on);
     b.onclick=()=>{on=!on;try{localStorage.setItem('face-sound',on?'on':'off')}catch{/* Not kept. */}show();kit.wake();kit.note(760,980,.05,{gain:.06})};
     show();
    }

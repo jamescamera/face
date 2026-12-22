@@ -52,3 +52,17 @@ for(const n of ['hips','spine_2','neck','head','left_leg','right_knee']){
  for(let r=0;r<3;r++)assert(Math.abs(rest[i+4*r]*p[0]+rest[i+4*r+1]*p[1]+rest[i+4*r+2]*p[2]+rest[i+4*r+3]-p[r])<.01,n);
 }
 console.log('Stands '+info.height.toFixed(2)+' m tall in '+triangles+' triangles. Recovers from tilts, shaking and '+Object.keys(home).length+' kinds of pulling about.');
+// A simultaneous pull stretches both sleeves, then the springs relax.
+S=make();
+for(const s of ['L','R'])S.held.set(s,{point:S.points['hand'+s],goal:[s==='L'?1.85:-1.85,1.55,0]});
+run(S,.55);
+for(const s of ['L','R']){
+ assert(S.reach[s]>1.55&&S.reach[s]<2.1);
+ assert(vec.gap(S.points['hand'+s].x,S.held.get(s).goal)<.08);
+}
+S.held.clear();run(S,.09);assert(S.reach.L<1.4);
+run(S,6);assert.deepEqual(S.reach,{L:1,R:1});standing(S,'After stretching both arms');
+S.held.set(1,{point:S.points.footL,goal:[1.96,.12,0]});run(S,.6);
+assert(S.stride.L>1.35);S.held.clear();run(S,7);standing(S,'After stretching a leg');
+assert.deepEqual(S.stride,{L:1,R:1});
+console.log('Both sleeves and a trouser leg stretched and sprung back.');

@@ -347,7 +347,7 @@ function createFlingGame(figure){
  function ease(to,seconds){if(!reduced.matches){slow=to;slowFor=seconds}}
  function begin(){
   w=Fling.create();phase='ready';passed=false;grab=null;power=0;plan=null;bits=[];slow=1;slowFor=0;shake=0;camY=1.2;zoom=1;ending=0;mood=null;clock=0;
-  puppet.held.clear();puppet.fly={angle:0,turn:0,centre:CHEST};puppet.reach={L:1,R:1};home();
+  puppet.held.clear();puppet.fly={angle:0,turn:0,centre:CHEST};puppet.relax();home();
   for(let i=0;i<40;i++){limbs(1/60);puppet.g=scene.g;puppet.step(1/60)}
   card.hidden=true;hud.classList.add('on');setZone(0,false);status();
   say('Pull him down, then let go','tip');
@@ -485,7 +485,7 @@ function createFlingGame(figure){
    $('#pop').className='arcade';begin();
   },
   leave(){
-   puppet.fly=null;puppet.reach={L:1,R:1};puppet.held.clear();figure.scene=null;grab=null;bits=[];card.hidden=true;$('#pop').className='arcade';
+   puppet.fly=null;puppet.relax();puppet.held.clear();figure.scene=null;grab=null;bits=[];card.hidden=true;$('#pop').className='arcade';
    // Put him back on his feet for the other tabs.
    home();
    for(const f of puppet.feet){f.planted=true;f.step=null;f.flat=1}

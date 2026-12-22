@@ -6,7 +6,9 @@
 <meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
 <meta name="description" content="An interactive 3D self-portrait. Sculpt expressions, replay the GNM performance and download both models.">
-<link rel="stylesheet" href="studio.css?v=track1">
+<link rel="stylesheet" href="studio.css?v=copy1">
+<link rel="stylesheet" href="keeper.css?v=1">
+<link rel="stylesheet" href="lift.css?v=1">
 </head>
 <body data-model="gnm">
 <div id="sky" class="fling" aria-hidden="true"></div>
@@ -15,11 +17,17 @@
   <div id="models" role="group" aria-label="Model">
     <button data-model="scan" aria-pressed="false" title="Original textured portrait">Scan</button>
     <button data-model="gnm" aria-pressed="true" title="Animated GNM Head">GNM<span> Head</span></button>
-    <button data-model="body" aria-pressed="false" title="Lanky full figure. Grab him or tilt your phone">Body</button>
+    <button data-model="body" aria-pressed="false" title="Pull his arms and legs, or tilt your phone">Body</button>
     <button data-model="play" aria-pressed="false" title="Mind the wall, a game of squeezing him through gaps">Play</button>
     <button data-model="fling" aria-pressed="false" title="Fling him from hook to hook">Fling</button>
+    <button data-model="keeper" aria-pressed="false" title="Stretch to save penalties">Keeper</button>
+    <button data-model="lift" aria-pressed="false" title="Lift Off · Don’t wake Yoshi">Lift</button>
   </div>
   <div class="exports">
+    <button class="lift icon" id="liftSound" aria-label="Sound" aria-pressed="true" title="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9Z"/><path class="on" d="M16 9q3 3 0 6m3-9q5.5 6 0 12"/><path class="off" d="m17 9 5 6m0-6-5 6"/></svg></button>
+    <button class="lift icon" id="liftPause" aria-label="Pause" title="Pause" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button>
+    <button class="keeper icon" id="keeperSound" aria-label="Sound" aria-pressed="true" title="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9Z"/><path class="on" d="M16 9q3 3 0 6m3-9q5.5 6 0 12"/><path class="off" d="m17 9 5 6m0-6-5 6"/></svg></button>
+    <button class="keeper icon" id="keeperPause" aria-label="Pause" title="Pause" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12m8-12v12" stroke-width="4"/></svg></button>
     <button id="light" aria-label="Lighting and Render HD" aria-expanded="false" aria-controls="lighting" title="Lighting and Render HD"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.5 1.5m11.2 11.2 1.5 1.5M4.9 19.1l1.5-1.5M17.6 6.4l1.5-1.5"/></svg><span>Studio</span></button>
     <button id="photo" class="icon" aria-label="Save transparent PNG" title="Save transparent PNG" disabled><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 1v11H2V8q0-1 1-1z"/><circle cx="12" cy="12.5" r="4"/></svg></button>
     <a id="download" href="gnm.glb" download="gnm.glb" aria-label="Download original GLB" title="Download original GLB"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download GLB</span></a>
@@ -45,6 +53,52 @@
 <main id="stage">
   <div id="shadow"></div>
   <canvas tabindex="0" aria-label="3D portrait. Drag or use arrow keys to rotate, pinch or use plus and minus to zoom. Home resets the view."></canvas>
+  <canvas id="liftCab" class="lift" aria-hidden="true"></canvas>
+  <canvas id="liftAir" class="lift" aria-hidden="true"></canvas>
+  <canvas id="liftArt" class="lift" aria-hidden="true"></canvas>
+  <section class="lift" id="liftControls" aria-label="Lift Off">
+    <p id="liftLine" aria-live="polite"></p>
+    <div>
+      <button id="liftPad">Hold to fart</button>
+      <button id="liftChallenge" aria-label="Copy challenge link" title="Copy challenge link" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M10 7l2-2a5 5 0 0 1 7 7l-2 2M14 17l-2 2a5 5 0 0 1-7-7l2-2"/></svg></button>
+      <button id="liftShare" aria-label="Save ride" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V2m-5 5 5-5 5 5M4 12v9h16v-9"/></svg></button>
+    </div>
+    <span id="liftStatus" role="status"></span>
+  </section>
+  <canvas id="stadium" class="keeper" aria-hidden="true"></canvas>
+  <canvas id="match" class="keeper" aria-hidden="true"></canvas>
+  <div id="keeperUI" class="keeper" data-phase="menu">
+    <div id="scoreboard" hidden>
+      <div id="chances" role="img" aria-label="3 lives left"><i></i><i></i><i></i></div>
+      <b id="points">0</b><span id="multiplier">×1</span>
+      <div id="roundStrip"><span id="setNumber">Round 1</span><div id="results"><i></i><i></i><i></i><i></i><i></i></div></div>
+    </div>
+    <div id="season">
+      <h2 id="matchTitle">
+        <svg viewBox="0 0 472 122" role="img" aria-label="Keeper">
+          <defs>
+            <path id="letters" fill-rule="evenodd" d="M0 0h30v37L48 0h33L53 48l14 52H35l-7-37v37H0Z M74 0h63v24h-34v14h29v22h-29v16h34v24H74Z M144 0h63v24h-34v14h29v22h-29v16h34v24h-63Z M214 0h56l13 13v43l-13 13h-27v31h-29Z M243 23v23h11V23Z M290 0h63v24h-34v14h29v22h-29v16h34v24h-63Z M360 0h57l13 13v37l-12 11 12 39h-31l-8-34h-2v34h-29Z M389 23v21h12V23Z"/>
+          </defs>
+          <g transform="translate(29 6) skewX(-11)" stroke-linejoin="round">
+            <use href="#letters" y="9" x="3" stroke="#0a2342" stroke-width="11" fill="#0a2342"/>
+            <use href="#letters" stroke="#0a2342" stroke-width="9" fill="#0a2342"/>
+            <use href="#letters" fill="#fffeea"/>
+          </g>
+        </svg>
+      </h2>
+      <div id="verdict" hidden></div>
+      <div id="keeperRecord"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v5c0 9-10 9-10 0ZM7 5H3c0 5 2 7 5 7m9-7h4c0 5-2 7-5 7m-4 3v5m-4 1h8"/></svg><span>Best 0</span></div>
+    </div>
+    <div id="matchTalk" role="status"></div>
+    <section id="matchControls" aria-label="Keeper">
+      <p id="matchGuide">Tap the rings to save. <span>Miss a shot, lose a life.</span></p>
+      <div>
+        <button id="kickoff"><span>Kick off</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+        <button id="keeperShare" hidden>Share</button>
+      </div>
+    </section>
+    <div id="keeperTip" hidden></div>
+  </div>
   <canvas id="marks" hidden aria-label="Facial motion guide"></canvas>
   <button id="mind" class="gnm" title="Think of someone and I’ll guess who"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3q0 9 8 10-8 0-8 9 0-9-8-9 8-1 8-10ZM19 2v6m-3-3h6"/></svg>Read my mind</button>
   <button id="copy" class="gnm" title="Your camera moves his face"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M9 9v1.5M15 9v1.5M8.5 14.5q3.500 3.200 7 0"/></svg>Copy my face</button>
@@ -238,11 +292,17 @@
 <script src="hair.js?v=collar1"></script>
 <script src="occlusion.js?v=body1"></script>
 <script src="strands.js?v=1"></script>
-<script src="body.js?v=fling1"></script>
-<script src="kit.js?v=1"></script>
+<script src="body.js?v=lift1"></script>
+<script src="kit.js?v=3"></script>
 <script src="wall.js?v=2"></script>
-<script src="fling.js?v=1"></script>
-<script src="view.js?v=track1"></script>
+<script src="fling.js?v=2"></script>
+<script src="keeper.js?v=1"></script>
+<script src="stadium.js?v=1"></script>
+<script src="match.js?v=1"></script>
+<script src="lift.js?v=1"></script>
+<script src="hotel.js?v=1"></script>
+<script src="bellhop.js?v=1"></script>
+<script src="view.js?v=copy1"></script>
 <script src="lighting.js?v=3"></script>
 <script src="clips.js?v=pose1"></script>
 <script src="speech.js?v=pose1"></script>
