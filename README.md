@@ -80,6 +80,16 @@ Choose **Play**, or open [the game](./#play). Walls slide towards the lanky figu
 
 [wall.js](./wall.js) holds the poses, rules and drawing. Each hole is traced from the same puppet the player moves, so every pose is reachable. The best score stays in this browser. Run `node tools/check_wall.cjs` after changing a pose or the puppet. It plays every pose and its mirror image, then 40 walls in a row.
 
+## Fling
+
+Choose **Fling**, or open [the game](./#fling). Drag anywhere to pull the lanky figure back from his hook, then let go. His arms stretch like rubber and he flies to the next hook, or past it. The dots show the first part of his path and turn green when he will catch something. Goo rises underneath, faster the higher he gets.
+
+- Skipped hooks, somersaults and stars fill the bar. A full bar launches the rocket pants.
+- Blue hooks slide and yellow ones break. Pink pads bounce him, and spiky balls knock him off his hook.
+- The goo spits him out once per climb. The second time ends it.
+
+[fling.js](./fling.js) starts with the rules, which need no browser, followed by the drawing and controls. The best climb stays in this browser. Run `node tools/check_fling.cjs` after changing the rules or the puppet. Three simulated players of different skill climb as far as they can, and it checks that the dotted path matches the real flight. [kit.js](./kit.js) holds the sounds, camera and sharing that both lanky games use.
+
 ## GNM Head fit
 
 The same video was fitted with Google's [GNM Head](https://github.com/google/gnm) parametric model (Apache-2.0). GNM Prediction found dense landmarks on each frame and estimated an initial head. Its optimizer then solved one shared identity plus a per-frame expression and pose across the clip. The fit covers the face, eyes, teeth, tongue and neck. The skin is textured by projecting 18 clean frames of the video back onto the fitted mesh: front views plus both sides, leaving out frames where a hand covers the face or the mouth is wide open. Each texel takes its colour mostly from the frame that saw it most directly, and only where it was visible. About 64% of the skin was seen. The rest, mainly the back of the head and under the jaw, is filled by spreading the nearest seen colours across the mesh surface. The original GNM texture includes painted hair, eyebrows and a moustache. Photo mode adds a separate 3D hairstyle over the scalp. In Photo mode the viewer shades the iris, sclera and mouth interior procedurally. The gaze sliders rotate the eye joints alongside the eyelid shapes. The colour and reflections are artistic approximations.

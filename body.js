@@ -62,7 +62,7 @@ function createPuppet(names,rest){
  }
  for(const k of order)p[k].bind||=p[k].home;
  const rods=[];
- const rod=(a,b,stiff=1)=>rods.push({a:p[a],b:p[b],l:gap(p[a].bind,p[b].bind),stiff,key:a+b});
+ const rod=(a,b,stiff=1)=>rods.push({a:p[a],b:p[b],l:gap(p[a].bind,p[b].bind),stiff,arm:/^(shoulder|elbow)[LR](elbow|hand)/.test(a+b)&&a.slice(-1)});
  for(const s of ['L','R']){
   rod('hips','hip'+s);rod('mid','hip'+s);rod('mid','shoulder'+s);rod('neck','shoulder'+s);
   rod('shoulder'+s,'elbow'+s,.75);rod('elbow'+s,'hand'+s,.75);rod('hand'+s,'tip'+s);
@@ -78,10 +78,34 @@ function createPuppet(names,rest){
  for(const s of ['L','R']){prop('hip'+s,'foot'+s,.34);prop('shoulder'+s,'hand'+s,.3);prop('elbow'+s,'tip'+s,.62);prop('hips','knee'+s,.55)}
  const feet=['L','R'].map(s=>({s,ankle:p['foot'+s],hip:p['hip'+s],knee:p['knee'+s],planted:true,step:null,flat:1,
   length:gap(p['hip'+s].bind,p['knee'+s].bind)+gap(p['knee'+s].bind,p['foot'+s].bind)}));
- const S={points:p,feet,support:1,stand:[0,0],g:[0,-1,0],held:new Map(),walls:{x:2,top:3.4},time:0,shock:0,landed:0,brace:false};
+ const S={points:p,feet,support:1,stand:[0,0],g:[0,-1,0],held:new Map(),walls:{x:2,top:3.4},time:0,shock:0,landed:0,brace:false,fly:null,reach:{L:1,R:1}};
  const floorOf=q=>q.name.startsWith('foot')?p.footL.bind[1]:q.name==='crown'?.1:.065;
  function plant(f){f.planted=true;f.step=null;f.ankle.x[1]=f.ankle.was[1]=f.ankle.bind[1]}
+ // In the air his body follows S.fly, and everything loose trails behind it.
+ // The origin moves with him, so S.g holds the forces he feels.
+ const BODY=['hips','hipL','hipR','mid','neck','shoulderL','shoulderR','head','crown'];
+ function soar(dt){
+  const F=S.fly,G=9.8;S.time+=dt;S.support=0;
+  const c=Math.cos(F.angle),s=Math.sin(F.angle),a=Math.cos(F.turn),b=Math.sin(F.turn);
+  for(const k of order){
+   const q=p[k],body=BODY.includes(k),keep=Math.exp(-dt*(body?7:1.5)),acc=S.g.map(v=>v*G*(body?.3:1));
+   if(k.startsWith('knee'))acc[2]+=5;
+   if(k.startsWith('elbow'))acc[2]-=2;
+   const v=[0,1,2].map(i=>clamp((q.x[i]-q.was[i])*keep,-16*dt,16*dt));
+   q.was=q.x;q.x=add(add(q.x,v),acc,dt*dt);
+   if(!body)continue;
+   const o=sub(q.home,F.centre),x=a*o[0]+b*o[2],z=a*o[2]-b*o[0];
+   const to=add(F.centre,[c*x-s*o[1],s*x+c*o[1],z]),move=sub(to,q.x).map(d=>d*(1-Math.exp(-dt*(/^(hip|mid)/.test(k)?20:48))));
+   q.x=add(q.x,move);q.was=add(q.was,move);
+  }
+  link();
+  for(const k of order)if(Math.abs(p[k].x[2])>.8)p[k].x[2]=Math.sign(p[k].x[2])*.8;
+  for(const f of feet){f.planted=false;f.step=null;f.flat*=Math.exp(-dt*14)}
+ }
+ // The body stops or starts sharply and the limbs do not.
+ S.jolt=v=>{for(const k of order)if(!BODY.includes(k))p[k].was=add(p[k].was,v,1/120)};
  function tick(dt){
+  if(S.fly){soar(dt);return}
   S.time+=dt;
   const t=S.time,busy=[...S.held.values()].map(h=>h.point);
   // Braced, he stays on his feet however he is posed.
@@ -133,21 +157,7 @@ function createPuppet(names,rest){
    q.was=q.x;q.x=add(add(q.x,v),acc,dt*dt);
   }
   if(S.brace)for(const f of feet){bend('shoulder','elbow','hand',f.s,.8,-1,busy);bend('hip','knee','foot',f.s,.7,1,busy)}
-  for(let n=0;n<9;n++){
-   for(const {point,goal} of S.held.values())point.x=mix(point.x,goal,.5);
-   for(const r of rods){
-    const d=sub(r.b.x,r.a.x),l=Math.hypot(...d)||1e-6,wa=weight(r.a),wb=weight(r.b);
-    if(wa+wb===0)continue;
-    const k=(l-r.l)/l*r.stiff/(wa+wb);
-    r.a.x=add(r.a.x,d,k*wa);r.b.x=add(r.b.x,d,-k*wb);
-   }
-   for(const r of props){
-    const d=sub(r.b.x,r.a.x),l=Math.hypot(...d)||1e-6,wa=weight(r.a),wb=weight(r.b);
-    if(l>=r.l||wa+wb===0)continue;
-    const k=(l-r.l)/l*.5/(wa+wb);
-    r.a.x=add(r.a.x,d,k*wa);r.b.x=add(r.b.x,d,-k*wb);
-   }
-  }
+  link();
   // Keep the arms outside the jumper and everything inside the screen.
   for(const s of ['L','R'])for(const k of ['elbow','hand','tip']){
    const q=p[k+s];
@@ -187,6 +197,23 @@ function createPuppet(names,rest){
   const T=p['tip'+s],flick=sub(add(B.x,vec.unit(sub(B.x,M.x)),gap(B.bind,T.bind)),T.x).map(x=>x*.10);
   T.x=add(T.x,flick);T.was=add(T.was,flick);
  }
+ function link(){
+  for(let n=0;n<9;n++){
+   for(const {point,goal} of S.held.values())point.x=mix(point.x,goal,.5);
+   for(const r of rods){
+    const d=sub(r.b.x,r.a.x),l=Math.hypot(...d)||1e-6,wa=weight(r.a),wb=weight(r.b);
+    if(wa+wb===0)continue;
+    const k=(l-r.l*(r.arm?S.reach[r.arm]:1))/l*r.stiff/(wa+wb);
+    r.a.x=add(r.a.x,d,k*wa);r.b.x=add(r.b.x,d,-k*wb);
+   }
+   for(const r of props){
+    const d=sub(r.b.x,r.a.x),l=Math.hypot(...d)||1e-6,wa=weight(r.a),wb=weight(r.b);
+    if(l>=r.l||wa+wb===0)continue;
+    const k=(l-r.l)/l*.5/(wa+wb);
+    r.a.x=add(r.a.x,d,k*wa);r.b.x=add(r.b.x,d,-k*wb);
+   }
+  }
+ }
  function weight(q){
   for(const h of S.held.values())if(h.point===q)return .04;
   if(q===p.footL)return feet[0].planted||feet[0].step?0:1;
@@ -222,10 +249,11 @@ function createSkeleton(names,rest,parents){
   const t=sub(at,spinTo.on(M,o));
   for(let r=0;r<3;r++){out[i*12+r*4]=M[0][r];out[i*12+r*4+1]=M[1][r];out[i*12+r*4+2]=M[2][r];out[i*12+r*4+3]=t[r]}
  }
- // Point a bone from one joint to the next.
+ // Point a bone from one joint to the next. In the air, arms stretch like rubber.
+ let most=1.6;
  function bone(name,end,at,to,parent){
   const axis=unit(sub(R0(end),R0(name))),R=spinTo.times(spinTo.between(spinTo.on(parent,axis),unit(sub(to,at))),parent);
-  set(name,at,R,axis,clamp(gap(at,to)/gap(R0(name),R0(end)),.75,1.6));
+  set(name,at,R,axis,clamp(gap(at,to)/gap(R0(name),R0(end)),.75,most));
   return R;
  }
  const twist=(R,from,to,a)=>spinTo.times(R,spinTo.about(unit(sub(R0(to),R0(from))),a));
@@ -240,6 +268,7 @@ function createSkeleton(names,rest,parents){
    axis:unit(vec.cross(unit(sub(at(f+'_4'),at(f+'_2'))),palm))}));
  }
  return {out,update(S,head,curl){
+  most=S.fly?4.5:1.6;
   const p=S.points,x=k=>p[k].x;
   const pelvis=spinTo.times(spinTo.frame(sub(x('mid'),x('hips')),sub(x('hipL'),x('hipR'))),pelvis0);
   const chest=spinTo.times(spinTo.frame(sub(x('neck'),x('mid')),sub(x('shoulderL'),x('shoulderR'))),chest0);
@@ -472,7 +501,7 @@ async function createBody(rig,gnm){
  function step(ms){
   const dt=Math.min(ms,100)/1000;when+=dt;
   const g=sense.down.slice();
-  if(self.scene){g[0]=g[2]=0;g[1]=-1}
+  if(self.scene)[g[0],g[1],g[2]]=self.scene.g||[0,-1,0];
   else if(!sense.on&&dt>.004){const [x,y]=shaken(dt);g[0]+=x;g[1]+=y}
   puppet.g=unturned(g);
   puppet.walls.x=self.scene?self.scene.halfWidth:Math.max(.42,camera.w*BODY_VIEW.distance/(camera.z||1)/Math.min(1,camera.framing)-.10);
@@ -506,7 +535,7 @@ async function createBody(rig,gnm){
   sway=vec.mix(sway,pull.map(k=>clamp(k,-.03,.03)),1-Math.exp(-dt*9));
   for(const q of ['L','R']){
    const fast=vec.gap(P['tip'+q].x,P['tip'+q].was)*120,held=hold&&hold.point.name.endsWith(q)&&/hand|tip/.test(hold.point.name);
-   curl[q]+=((held?.75:clamp(.32-.10*fast,-.05,.32))-curl[q])*(1-Math.exp(-dt*8));
+   curl[q]+=((held||self.scene?.grip?.[q]?.9:clamp(.32-.10*fast,-.05,.32))-curl[q])*(1-Math.exp(-dt*8));
   }
 
   // Expression.
@@ -543,10 +572,10 @@ async function createBody(rig,gnm){
   if(posed!==mode)expression();
   const close=clamp((scale-1)/1.9,0,1),ease=close*close*(3-2*close);
   const cam=exportSize?{...camera}:camera;
-  Object.assign(cam,{centre:[0,middle+(info.height-.33-middle)*ease,0],framing:scale,shift:offset*4,w,h,
+  Object.assign(cam,{centre:[0,middle+(info.height-.33-middle)*ease,0],framing:scale,shift:offset*4,lens:null,w,h,
    z:Math.min(h*2*BODY_VIEW.distance/(info.height*1.12),w*BODY_VIEW.distance/.60)});
   self.scene?.frame(cam);
-  const turn=spinTo.times(spinTo.times(spinTo.about([0,1,0],look.y),spinTo.about([1,0,0],look.x)),spinTo.about([0,0,1],look.z));
+  const turn=self.scene?.head?.(look)||spinTo.times(spinTo.times(spinTo.about([0,1,0],look.y),spinTo.about([1,0,0],look.x)),spinTo.about([0,0,1],look.z));
   gl.useProgram(shader.p);fallback();
   upload(skeleton.update(puppet,turn,curl));
   const all=[...headParts,...clothes],matrix=lightMatrix(lights[lighting].key),shadowed=mode<2;
@@ -566,7 +595,7 @@ async function createBody(rig,gnm){
   gl.uniform1i(loc('occluders'),1);gl.uniform1i(loc('aoMap'),2);
   gl.uniform2f(loc('viewport'),W,H);gl.uniform1f(loc('verticalShift'),cam.shift);
   gl.uniformMatrix3fv(loc('lightSpace'),false,matrix);
-  gl.uniform2f(loc('frame'),cam.z/w,cam.z/h);
+  gl.uniform2f(loc('frame'),cam.z/w,cam.z/h);gl.uniform2fv(loc('lens'),cam.lens||[0,0]);
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shade.live.texture);
   gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,gnm.ao);
   gl.activeTexture(gl.TEXTURE0);
@@ -594,7 +623,7 @@ async function createBody(rig,gnm){
   if(self.scene){self.scene.solid(cam);gl.useProgram(shader.p);fallback()}
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   gl.depthMask(false);
-  if(shadowed&&pitch>-.12){show(floor,-6,-1);gl.uniform4f(loc('soles'),P.footL.x[0],P.footL.x[2],P.footR.x[0],P.footR.x[2]);
+  if(shadowed&&pitch>-.12&&!self.scene?.air){show(floor,-6,-1);gl.uniform4f(loc('soles'),P.footL.x[0],P.footL.x[2],P.footR.x[0],P.footR.x[2]);
    gl.uniform2f(loc('lifted'),P.footL.x[1],P.footR.x[1]);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
   if(mode===0){
    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,gnm.ao);gl.activeTexture(gl.TEXTURE0);

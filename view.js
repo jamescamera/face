@@ -1,6 +1,6 @@
 'use strict';
 const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
-const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]},play:{file:'body.bin',parts:[],rigs:[]}};
+const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]},play:{file:'body.bin',parts:[],rigs:[]},fling:{file:'body.bin',parts:[],rigs:[]}};
 let current=models.gnm,parts=current.parts;
 let yaw=0,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
 // Camera-space lighting. The worker uses the same direction as the shader.
@@ -37,7 +37,7 @@ function buildProgram(view){
  ${figure?'#define FIGURE':''}
 `;
  const p=program=gl.createProgram();
- shader(gl.VERTEX_SHADER,defines+(figure?'uniform vec3 origin,sway;uniform mat4 place;'+SKELETON:'')+`
+ shader(gl.VERTEX_SHADER,defines+(figure?'uniform vec2 lens;uniform vec3 origin,sway;uniform mat4 place;'+SKELETON:'')+`
  layout(location=0) in vec3 p;
  layout(location=1) in vec3 n;
  layout(location=2) in vec2 uv;
@@ -120,6 +120,9 @@ function buildProgram(view){
  position=pos;
  float depth=DISTANCE-pos.z;
  gl_Position=vec4(pos.xy*frame*camera.z,DEPTH_A*depth-DEPTH_B,depth);
+ #ifdef FIGURE
+ gl_Position.xy+=lens*depth;
+ #endif
  #ifdef FIGURE
  if(surface==-6)tex=p.xz;
  #endif
@@ -1196,7 +1199,7 @@ async function show(name){
   return;
  }
  if(!m.ready){
-  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body',play:'game'}[name]+'…',false);
+  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body',play:'game',fling:'game'}[name]+'…',false);
   try{
    await loadModel(m);
   }catch(e){
@@ -1226,15 +1229,15 @@ async function show(name){
  document.body.classList.add('ready');
  draw();if(m.body)run();window.dispatchEvent(new Event('portraitready'));
 }
-function selectedModel(){return {'#scan':'scan','#body':'body','#play':'play'}[location.hash]||'gnm'}
+function selectedModel(){return {'#scan':'scan','#body':'body','#play':'play','#fling':'fling'}[location.hash]||'gnm'}
 // The full figure borrows the portrait's head, so that has to load first.
 async function loadModel(m){
  if(m.ready)return;
  // Rapid model switches share one fetch and cannot replace a later selection.
  m.pending??=(async()=>{
-  if(m===models.play){
+  if(m===models.play||m===models.fling){
    await loadModel(models.body);
-   m.body=createWallGame(models.body.body);m.ready=true;
+   m.body=(m===models.play?createWallGame:createFlingGame)(models.body.body);m.ready=true;
    return;
   }
   if(m===models.body){
@@ -1360,7 +1363,7 @@ canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
 canvas.ondblclick=reset;
 canvas.onwheel=e=>{e.preventDefault();hideHint();easeZoom(Math.exp(-e.deltaY*.0012))};
 canvas.onkeydown=e=>{
- if(current===models.play)return;
+ if(current===models.play||current===models.fling)return;
  if(e.key===' '&&!($('#voice').hidden&&$('#game').hidden)){e.preventDefault();return}
  const action={ArrowRight:()=>yaw+=.14,ArrowLeft:()=>yaw-=.14,ArrowUp:()=>tilt(-.1),ArrowDown:()=>tilt(.1),'+':()=>zoom(1.1),'=':()=>zoom(1.1),'-':()=>zoom(.91),Home:reset,' ':()=>spin(!spinning)}[e.key];
  if(typeof action==='function'){e.preventDefault();hideHint();if(action!==reset)glide=home=null;action();repaint()}

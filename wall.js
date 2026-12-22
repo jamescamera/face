@@ -108,31 +108,12 @@ function createWallGame(figure){
  const card=$('#wallCard'),hud=$('#hud'),pop=$('#pop'),rings=Object.fromEntries(Wall.REGIONS.map(k=>[k,$('#rings [data-part='+k+']')]));
  const THEMES=[[[.96,.33,.14],[1,.45,.25]],[[.10,.58,.54],[.16,.68,.62]],[[.95,.70,.08],[1,.79,.25]],[[.90,.36,.55],[.97,.49,.66]],[[.24,.42,.92],[.36,.54,1]],[[.36,.60,.24],[.46,.71,.33]]];
  let phase='menu',wall=null,made=0,score=0,lives=3,streak=0,recent=[],slow=1,slowFor=0,wait=0,shake=0,since=0,passed=0,snapAt=0,photo=null,ticked=0;
- let saved={best:0,sound:true};
- try{const s=JSON.parse(localStorage.getItem(KEY));if(Number.isFinite(s?.best)&&s.best>=0)saved.best=s.best;if(s?.sound===false)saved.sound=false}catch{/* Private browsing or a damaged entry. */}
+ let saved={best:0};
+ try{const s=JSON.parse(localStorage.getItem(KEY));if(Number.isFinite(s?.best)&&s.best>=0)saved.best=s.best}catch{/* Private browsing or a damaged entry. */}
  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(saved))}catch{/* Play on without a record. */}};
 
  // --- Sound -------------------------------------------------------------
- let audio=null;
- function wakeSound(){
-  if(!saved.sound)return;
-  try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume?.()}catch{audio=null}
- }
- function note(from,to,length,{type='triangle',gain=.12,delay=0}={}){
-  if(!audio||!saved.sound)return;
-  const t=audio.currentTime+delay,o=audio.createOscillator(),g=audio.createGain();
-  o.type=type;o.frequency.setValueAtTime(from,t);o.frequency.exponentialRampToValueAtTime(to,t+length);
-  g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0008,t+length);
-  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+length+.02);
- }
- function hiss(length,from,to,gain){
-  if(!audio||!saved.sound)return;
-  const n=Math.floor(audio.sampleRate*length),b=audio.createBuffer(1,n,audio.sampleRate),d=b.getChannelData(0);
-  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);
-  const s=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain(),t=audio.currentTime;
-  s.buffer=b;f.type='lowpass';f.frequency.setValueAtTime(from,t);f.frequency.exponentialRampToValueAtTime(to,t+length);g.gain.value=gain;
-  s.connect(f).connect(g).connect(audio.destination);s.start();
- }
+ const {note,hiss}=Kit.sound,{buzz,say}=Kit;
  const SOUND={
   pass:()=>{hiss(.35,1800,300,.16);note(523,523,.16);note(784,784,.24,{delay:.09})},
   perfect:()=>{hiss(.35,1800,300,.16);[523,659,784,1047].forEach((f,i)=>note(f,f,.26,{delay:i*.075}))},
@@ -142,24 +123,9 @@ function createWallGame(figure){
   tick:()=>note(1250,1200,.04,{type:'square',gain:.025}),
   over:()=>[440,370,311,220].forEach((f,i)=>note(f,f*.97,.3,{delay:i*.17}))
  };
- const buzz=pattern=>{try{navigator.vibrate?.(pattern)}catch{/* Not on this device. */}};
- function soundButton(){$('#wallSound').setAttribute('aria-pressed',saved.sound)}
 
  // --- Drawing -------------------------------------------------------------
- const make=(vertex,fragment)=>{
-  const p=gl.createProgram();
-  for(const [kind,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
-   const s=gl.createShader(kind);gl.shaderSource(s,'#version 300 es\nprecision highp float;precision highp int;\n'+src);gl.compileShader(s);
-   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
-   gl.attachShader(p,s);
-  }
-  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
-  const at={};return {p,at:n=>at[n]??=gl.getUniformLocation(p,n)};
- };
- const V=BODY_VIEW,num=x=>x.toFixed(6);
- const PROJECT=`uniform vec3 origin;uniform vec2 frame;
- const float DIST=${num(V.distance)},A=${num((V.far+V.near)/(V.far-V.near))},B=${num(2*V.far*V.near/(V.far-V.near))};
- vec4 project(vec3 w){vec3 v=w-origin;float d=DIST-v.z;return vec4(v.xy*frame,A*d-B,d);}`;
+ const make=Kit.program,V=BODY_VIEW,PROJECT=Kit.projection();
  // One quad, used as the wall (0), its shadow on the floor (1), the track (2)
  // and the outline that hangs where he stands (3).
  const board=make(PROJECT+`
@@ -309,7 +275,6 @@ function createWallGame(figure){
  };
 
  // --- Play ------------------------------------------------------------------
- const say=(text,tone='')=>{pop.textContent=text;pop.className=tone;pop.style.animation='none';void pop.offsetWidth;pop.style.animation=''};
  function status(){
   $('#score').textContent=score.toLocaleString('en');
   $('#lives').setAttribute('aria-label',lives+(lives===1?' life left':' lives left'));
@@ -331,13 +296,13 @@ function createWallGame(figure){
  function release(){for(const [id,h] of [...puppet.held])if(h.pinned||id!==undefined)puppet.held.delete(id)}
  function stand(){puppet.brace=true;puppet.g=[0,-1,0]}
  function begin(){
-  wakeSound();SOUND.click();
+  Kit.sound.wake();SOUND.click();
   phase='run';made=score=streak=passed=0;lives=3;recent=[];loose=[];photo=null;wait=0;slow=1;slowFor=0;snapAt=0;
   release();stand();card.hidden=true;hud.classList.add('on');status();build();
   canvas.focus({preventScroll:true});run();
  }
  function menu(){
-  phase='menu';release();stand();loose=[];hud.classList.remove('on');$('#pose').classList.remove('on');pop.className='';pop.textContent='';
+  phase='menu';release();stand();loose=[];hud.classList.remove('on');$('#pose').classList.remove('on');pop.className='arcade';pop.textContent='';
   made=0;recent=[];build();wall.z=-2.6;
   $('#cardPhoto').hidden=true;$('#cardScore').hidden=true;$('#wallShare').hidden=true;
   $('#cardTitle').textContent='Mind the wall';
@@ -345,7 +310,7 @@ function createWallGame(figure){
   $('#wallStart').textContent='Play';card.hidden=false;
  }
  function finish(){
-  phase='over';release();stand();SOUND.over();pop.className='';pop.textContent='';hud.classList.remove('on');$('#pose').classList.remove('on');
+  phase='over';release();stand();SOUND.over();pop.className='arcade';pop.textContent='';hud.classList.remove('on');$('#pose').classList.remove('on');
   const record=score>saved.best;if(record){saved.best=score;save()}
   $('#cardTitle').textContent=record?'New best!':passed>9?'What a stretch':passed>3?'Not bad at all':'Flattened';
   $('#cardScore').hidden=false;$('#cardScore').textContent=score.toLocaleString('en');
@@ -420,15 +385,7 @@ function createWallGame(figure){
   c.width=w;c.height=h;x.fillStyle=['#efefe9','#ecc896','#8d8d8d'][lighting];x.fillRect(0,0,w,h);
   x.drawImage(canvas,(canvas.width-w*k)/2,(canvas.height-h*k)/2,w*k,h*k,0,0,w,h);photo=c;
  }
- async function share(){
-  const text='I got '+score.toLocaleString('en')+' in Mind the wall. Can you squeeze him through?',url=location.origin+location.pathname+'#play';
-  try{
-   if(navigator.share){
-    const blob=photo&&await new Promise(done=>photo.toBlob(done,'image/jpeg',.9)),files=blob?[new File([blob],'flattened.jpg',{type:'image/jpeg'})]:[];
-    await navigator.share(files.length&&navigator.canShare?.({files})?{files,text:text+' '+url}:{text,url});
-   }else{await navigator.clipboard.writeText(text+' '+url);$('#wallShare').textContent='Copied';setTimeout(()=>{$('#wallShare').textContent='Share'},1600)}
-  }catch(e){if(e.name!=='AbortError')showNotice('Couldn’t share that here.')}
- }
+ const share=()=>Kit.share($('#wallShare'),'I got '+score.toLocaleString('en')+' in Mind the wall. Can you squeeze him through?','#play',photo);
  return {
   inner:figure,puppet,
   get awake(){return !document.hidden&&(phase!=='menu'||!reduced.matches||puppet.speed()>.05)},
@@ -453,13 +410,12 @@ function createWallGame(figure){
   enter(){
    figure.scene=scene;figure.enter();
    $('#wallStart').onclick=begin;$('#wallShare').onclick=share;
-   $('#wallSound').onclick=()=>{saved.sound=!saved.sound;save();soundButton();wakeSound();SOUND.click()};
-   soundButton();menu();
+   Kit.sound.button();menu();
   },
   leave(){
    phase='menu';release();figure.scene=null;puppet.brace=false;scene.mood=null;slow=1;slowFor=0;shake=0;loose=[];
    for(const k of ['x','y'])noise[k]=0;
-   puppet.walls.top=3.4;hud.classList.remove('on');$('#rings').classList.remove('on');audio?.suspend?.();figure.leave();
+   puppet.walls.top=3.4;hud.classList.remove('on');$('#rings').classList.remove('on');Kit.sound.rest();figure.leave();
   },
   tilt(){}
  };
