@@ -105,7 +105,9 @@ if(typeof document!=='undefined')(()=>{
  const LINES=[[10,297,284,389,454,361,397,378,152,149,172,132,234,162,54,67,10],[33,160,158,133,153,144,33],[362,385,387,263,373,380,362],[70,105,107],[336,334,300],[61,40,37,0,267,270,291,321,314,17,84,91,61]];
  let worker=null,ready=null,stream=null,rig=null,loop=0,session=0,busy=false,before=0,mirror=true;
  let resume=false,wasNeutral=false,rest=null,samples=[],steady=null,goal=null,shown=null,seen=0,sentAt=0,last=0,lock=null,frameWait=0;
- const open=()=>!panel.hidden;
+ const roll=$('#roll'),withSound=$('#rollSound'),withMe=$('#rollMe'),count=$('#count'),card=$('#tapeCard'),film=$('#tapeVideo');
+ let tape=null,mic=null,sound=null,counting=0,filmed=null,address=null,note='',ticked=-1;
+ const open=()=>!panel.hidden,busyFilming=()=>!!(tape||counting);
  // After a failure the first button offers another go.
  let failed=false;
  const fail=text=>{off();failed=true;tell(text);again.textContent='Try again';again.disabled=false};
@@ -127,16 +129,17 @@ if(typeof document!=='undefined')(()=>{
  }
  function found({face,time}){
   draw2d(face);
-  if(!face){if(performance.now()-seen>450)tell(rest?'I’ve lost you. Come back into view.':'Look at the camera.');return}
+  if(!card.hidden)return;
+  if(!face){if(performance.now()-seen>450&&!busyFilming())tell(rest?'I’ve lost you. Come back into view.':'Look at the camera.');return}
   const now=performance.now(),dt=Math.min(.2,Math.max(.008,(time-last)/1000));last=time;
   if(now-seen>450)steady=Track.steady();
   seen=now;
   if(!rest){
    samples.push(face);tell('Hold still with a relaxed face…');
    if(samples.length<14)return;
-   rest=Track.neutral(samples.slice(-10));samples=[];steady=Track.steady();
+   rest=Track.neutral(samples.slice(-10));samples=[];steady=Track.steady();filming();
   }
-  tell('He’s copying you.');
+  if(!tape&&!counting)tell(note||'He’s copying you.');
   const to=Track.shapes(face,rest,mirror);
   goal={weights:rig.names.map(n=>steady(n,to.weights[n]||0,dt)),gaze:to.gaze.map((v,i)=>steady('gaze'+i,v,dt)),head:Object.fromEntries(Object.entries(to.head).map(([k,v])=>[k,steady(k,v,dt)]))};
  }
@@ -166,7 +169,7 @@ if(typeof document!=='undefined')(()=>{
  function animate(now){
   if(!open()||!rig?.speech)return;
   loop=requestAnimationFrame(animate);
-  if($('#renderDialog').open||document.body.classList.contains('encoding')){before=now;return}
+  if(!card.hidden||$('#renderDialog').open||document.body.classList.contains('encoding')){before=now;return}
   const dt=clamp(now-before,1,60);before=now;
   if(!video.requestVideoFrameCallback)look();
   // A lost face relaxes slowly. A found one is followed closely.
@@ -180,7 +183,78 @@ if(typeof document!=='undefined')(()=>{
   s.rotation=product(product(q(turn,1),q(nod,0)),q(tilt,2));
   pace(dt);animating=true;
   pose(rig,0,true);draw();
+  if(tape){
+   tape.frame();const s=Math.floor(tape.seconds());
+   if(s!==ticked){ticked=s;label('Finish  '+Tape.clock(s));if(s===Tape.LIMIT-10)tell('Ten seconds left.')}
+  }
  }
+
+ // --- Filming ------------------------------------------------------------------
+ const label=text=>{roll.lastElementChild.textContent=text};
+ function filming(){
+  const on=busyFilming(),off=!stream||!rest;
+  // Only Finish shows during a take, and only Close while a clip is open.
+  panel.classList.toggle('rolling',on);panel.classList.toggle('showing',!card.hidden);
+  roll.disabled=off&&!on;roll.setAttribute('aria-pressed',on);if(!on)label('Record');
+  withSound.disabled=withMe.disabled=on;again.disabled=on||!failed&&!stream;flip.disabled=on||!stream;
+ }
+ function quietMic(){mic?.getTracks().forEach(t=>t.stop());mic=null;sound?.close?.().catch(()=>{});sound=null}
+ function forget(){
+  card.hidden=true;film.pause();film.removeAttribute('src');film.load();filmed=null;
+  if(address)URL.revokeObjectURL(address);address=null;
+  if(open())filming();
+ }
+ async function record(){
+  if(tape){tape.stop();return}
+  if(counting){counting=0;count.hidden=true;quietMic();filming();return}
+  if(!stream||!rest)return;
+  const id=session,turn=counting=performance.now();note='';
+  const mine=()=>id===session&&counting===turn;
+  filming();label('Cancel');
+  if(withSound.getAttribute('aria-pressed')==='true'){
+   tell('Allow the microphone to record your voice.');
+   try{
+    sound=new (window.AudioContext||window.webkitAudioContext)();sound.resume?.();
+    const heard=await navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true}});
+    if(!mine()){heard.getTracks().forEach(t=>t.stop());return}
+    mic=heard;
+   }catch{
+    if(!mine())return;
+    quietMic();note='No microphone, so this one is silent.';
+   }
+  }
+  tell(note||'Get ready…');count.hidden=false;
+  for(const n of [3,2,1]){
+   count.textContent=n;if(!reduced.matches){count.style.animation='none';void count.offsetWidth;count.style.animation=''}
+   await new Promise(r=>setTimeout(r,700));
+   if(!mine())return;
+  }
+  count.hidden=true;
+  // The camera may have gone while counting.
+  if(!stream){counting=0;quietMic();filming();return}
+  ticked=-1;
+  const now=tape=Tape.start({mic,context:sound,you:withMe.getAttribute('aria-pressed')==='true'?video:null,mirror,onend:()=>{if(tape===now){tape=null;filming()}}});
+  counting=0;
+  if(!note)tell('Recording.');filming();label('Finish  0:00');
+  const file=await now.done;
+  if(id!==session)return;
+  if(tape===now)tape=null;
+  quietMic();note='';filming();
+  if(!file){tell('That recording failed. Try once more.');note='That recording failed. Try once more.';return}
+  filmed=file;address=URL.createObjectURL(file);film.src=address;
+  const save=$('#tapeSave');save.href=address;save.download=file.name;
+  let sharing=false;try{sharing=!!navigator.canShare?.({files:[file]})}catch{/* Save still works. */}
+  $('#tapeShare').hidden=!sharing;card.hidden=false;filming();
+  if(stream)tell('Here’s your video. It’s only on this device until you share it.');
+  film.play().catch(()=>{});
+ }
+ roll.onclick=record;
+ for(const b of [withSound,withMe])b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');
+ $('#tapeAgain').onclick=()=>{forget();if(stream)tell('He’s copying you.');else if(failed){close();launch()}};
+ $('#tapeShare').onclick=async()=>{
+  try{await navigator.share({files:[filmed]})}
+  catch(e){if(e.name!=='AbortError')tell('Couldn’t share it from here. Use Save instead.')}
+ };
  async function launch(){
   if(open()||current!==models.gnm||!current.ready||document.body.classList.contains('encoding'))return;
   window.closeVoice?.();window.closeGame?.();window.cancelRender?.();settle();
@@ -189,7 +263,8 @@ if(typeof document!=='undefined')(()=>{
   hideHint();openPanel(false);reset();perform(false);
   rig.speech={weights:new Float32Array(rig.names.length),mask:rig.names.map(()=>1),rotation:[0,0,0,1],zoom:0,look:0};
   rest=goal=null;samples=[];steady=Track.steady();shown=still();seen=0;before=performance.now();
-  panel.hidden=false;document.body.classList.add('track-open');again.disabled=flip.disabled=true;
+  panel.hidden=false;document.body.classList.add('track-open');again.disabled=flip.disabled=true;note='';
+  $('#filming').hidden=!Tape.able();filming();
   loop=requestAnimationFrame(animate);$('#quitTrack').focus({preventScroll:true});
   if(!navigator.mediaDevices?.getUserMedia||!window.Worker||!window.createImageBitmap){tell('This browser can’t share its camera. Try Chrome or Safari.');return}
   failed=false;again.textContent='Reset face';
@@ -224,11 +299,12 @@ if(typeof document!=='undefined')(()=>{
   if(frameWait)video.cancelVideoFrameCallback?.(frameWait);frameWait=0;
   stream?.getTracks().forEach(t=>{t.onended=null;t.stop()});stream=null;video.srcObject=null;
   lock?.release?.().catch(()=>{});lock=null;goal=null;
-  $('#preview').hidden=true;again.disabled=flip.disabled=true;
+  $('#preview').hidden=true;again.disabled=flip.disabled=true;filming();
  }
  function close(){
   if(!open())return;
-  session++;off();cancelAnimationFrame(loop);animating=false;
+  session++;counting=0;count.hidden=true;const cut=tape;tape=null;cut?.stop();quietMic();forget();
+  off();cancelAnimationFrame(loop);animating=false;
   panel.hidden=true;document.body.classList.remove('track-open');
   rig.speech=null;neutral=wasNeutral;
   if(current.rigs[0]===rig){refresh();if(resume)perform(true)}
@@ -237,9 +313,14 @@ if(typeof document!=='undefined')(()=>{
  window.closeTrack=close;
  button.onclick=launch;
  $('#quitTrack').onclick=()=>{close();button.focus({preventScroll:true})};
- again.onclick=()=>{if(failed){close();launch();return}rest=goal=null;samples=[]};
+ again.onclick=()=>{if(failed){close();launch();return}rest=goal=null;samples=[];note='';filming()};
  flip.onclick=()=>{mirror=!mirror;flip.setAttribute('aria-pressed',mirror);steady=Track.steady()};
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open()&&$('#lighting').hidden&&!$('#renderDialog').open)$('#quitTrack').click()});
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)close()});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open()&&$('#lighting').hidden&&!$('#renderDialog').open)(busyFilming()?roll:card.hidden?$('#quitTrack'):$('#tapeAgain')).click()});
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden||!stream)return;
+  // Keep a clip that is being made or shown. Sharing also hides the page.
+  if(tape||!card.hidden){tape?.stop();fail('The camera turned off while you were away.')}
+  else close();
+ });
  window.addEventListener('pagehide',close);
 })();
