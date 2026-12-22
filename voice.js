@@ -301,6 +301,7 @@
   state=next;
   const idle=state==='idle',busy=state==='export',waiting=state==='request'||state==='import';
   drag=null;
+  $('#aiTalk').disabled=!idle;
   $('#demo').disabled=!idle;
   $('#wav').hidden=!take||!idle;
   $('#session').inert=busy||waiting;
@@ -326,7 +327,7 @@
   for(const b of [$('#movie'),$('#gif'),$('#sticker')]){b.hidden=busy||waiting;b.disabled=!idle}
   $('#cancelTake').hidden=!busy&&!waiting;
   $('#exportLabel').textContent=waiting?(state==='import'?'Opening…':'Microphone'):busy?'Rendering…':take?'Save clip':directing||silent.cues.length?'3s scene':'3s performance';
-  status.textContent=message||(directing?'Play or scrub, then tap a pad. Tap again to remove.':take?'Drag the ends to trim. Replay to hear your cut.':'Record up to 10s. Audio stays on this device.');
+  status.textContent=message||(directing?'Play or scrub, then tap a pad. Tap again to remove.':take?'Drag the ends to trim. Replay to hear your cut.':'Record up to 10s. Preview on this device.');
   if(idle){
    if(take)drawCut();
    else timer.textContent='0.0s';
@@ -533,9 +534,10 @@
    paint();
   }catch{if(token===id)stop('Playback failed. Try again.')}
  }
- async function save(kind,transparent=false){
-  const id=++token,isGif=kind==='gif',pair=!isGif&&layout==='pair',guide=!isGif&&layout!=='solo',size=transparent?480:isGif?360:pair?480:640,duration=take?span():3;
-  const output=document.createElement('canvas');output.width=pair?size*2:size;output.height=size;
+ async function save(kind,transparent=false,ai=false){
+  const id=++token,isGif=kind==='gif',pair=!ai&&!isGif&&layout==='pair',guide=!ai&&!isGif&&layout!=='solo',size=transparent?480:isGif?360:pair?480:640,length=take?span():3;
+  const duration=ai?Math.max(3,Math.ceil(length-1e-6)):length;
+  const output=document.createElement('canvas');output.width=ai?360:pair?size*2:size;output.height=size;
   const ctx=output.getContext('2d',{alpha:transparent,willReadFrequently:isGif});
   const bg=ctx.createRadialGradient(size*.46,size*.35,0,size*.5,size*.5,size*.75);
   const [centre,edge,flat]=[
@@ -545,19 +547,22 @@
   ][lighting];
   bg.addColorStop(0,centre);bg.addColorStop(1,edge);
   clearShare();
-  ui('export',transparent?'Making a transparent GIF…':isGif?'Making a silent loop…':'Making your movie…');
+  ui('export',ai?'Preparing a private preview…':transparent?'Making a transparent GIF…':isGif?'Making a silent loop…':'Making your movie…');
   const saved=rig.speech;
   const directed=take||directing||silent.cues.length;
   if(!directed)rig.speech=null;
   function render(t){
    if(id!==token)throw Error('Cancelled');
-   if(directed)speech(t,take?at(t):quiet,scene());
+   if(directed)speech(t,take&&t<length?at(t):quiet,scene());
    else{
     const span=rig.duration,phase=((clock+direction*t*speed)%(2*span)+2*span)%(2*span);
     pose(rig,span-Math.abs(phase-span));
    }
-   draw(size,transparent,null,guide);
-   if(guide){
+   draw(ai?360:size,transparent,null,ai?'portrait':guide);
+   if(ai){
+    ctx.fillStyle='#508786';ctx.fillRect(0,0,360,640);
+    ctx.drawImage(canvas,0,140);
+   }else if(guide){
     ctx.drawImage($('#marks'),0,0);
     if(pair){
      ctx.fillStyle='#508786';ctx.fillRect(size,0,size,size);
@@ -575,6 +580,11 @@
    if(token!==id)return;
    const blob=await Clips[kind]({ctx,render,size,duration,transparent,sound:take&&!isGif?selectedAudio():null,ac:context});
    if(token!==id)return;
+   if(ai){
+    ui('idle','Preview ready. No video has been sent.');
+    FaceRender.open({file:blob,seconds:duration,source:'Talk'});
+    return;
+   }
    const ext=isGif?'gif':blob.type.includes('mp4')?'mp4':'webm';
    const link=document.createElement('a');
    link.href=URL.createObjectURL(blob);link.download='Face-'+(transparent?'sticker':guide?pair?'split':'pose':take?music?'music':'voice':'performance')+'.'+ext;
@@ -641,6 +651,7 @@
  $('#erase').onclick=()=>{take=previous=null;clearShare();ui('idle','All takes deleted.')};
  $('#gif').onclick=()=>save('gif');
  $('#sticker').onclick=()=>save('gif',true);
+ $('#aiTalk').onclick=()=>{if(state==='idle'&&!FaceRender.reopen())save('movie',false,true)};
  $('#movie').onclick=()=>save('movie');
  $('#cancelTake').onclick=cancel;
  document.addEventListener('keydown',e=>{

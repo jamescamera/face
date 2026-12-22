@@ -19,11 +19,28 @@ The viewer uses WebGL 2 and has no external dependencies. To run it locally, ser
 
 ## Perform
 
-Open [Perform](./#perform) or choose **Talk** on the animated head. Tap **Demo** for a four-second beat. Choose **Music** for bass-driven nods, alternating turns and brow accents, or **Voice** for speech. Import, Live and Record use the same local analysis. The browser never submits a render job or sends recordings to a server.
+Open [Perform](./#perform) or choose **Talk** on the animated head. Tap **Demo** for a four-second beat. Choose **Music** for bass-driven nods, alternating turns and brow accents, or **Voice** for speech. Import, Live and Record use the same local analysis. Recording, tracking and local exports run on your device. AI Render sends a video only when you confirm **Pay & send**.
 
 - **Split** shows selected vertices of the animated mesh alongside the floating head. **Pose** isolates the coloured guide. **Face** keeps the standard portrait. **Movie** follows this choice. Split movies are 960 × 480. The other views produce 640 × 640. GIF and Sticker keep the original portrait framing.
 - **Save WAV** exports the selected audio. To reproduce the motion in [ComfyUI](./perform/), choose four seconds and run either local SYSTMS-Pose graph. The browser guide is a separate GNM visualisation. It can also be used as a video reference for the optional HappyWan graph.
 - The [starter pack](./perform/Face-ComfyUI.zip) includes the demo beat, a GNM portrait, its pose reference and three workflows. The HappyWan node is muted by default. Enabling it and running in ComfyUI sends reference media to a paid service.
+
+## AI Render on a phone
+
+Open [AI Render](./#render) directly, or tap **AI Render** in Talk or the finished **Copy my face** recording. The preview is free. Choose Studio, Chrome, Clay or Noir and a resolution.
+
+- **Talk** makes a vertical close-up of the floating head, even in Split or Pose view. It pads the end to a whole second, at least three seconds.
+- **Copy my face** uses the finished video. Turn **Me too** off before recording if you want to keep your own face out of the clip. Turn **Voice** off for a silent recording.
+- **Choose video** and recordings use Gemini Omni 1.2 Flash through OpenRouter. Choose an MP4 or WebM, 3–15 seconds, up to 15 MB. Trim long recordings on the phone first.
+- **Video link** and **Demo** use HappyWan through OpenRouter. Preview fetches the video from its host. Use a direct, publicly accessible HTTPS link to a 2–45 second video. Keep private links and credentials out of the URL.
+
+**Connect OpenRouter** opens a sign-in tab and suggests a $2 key limit and a one-hour expiry. Check the settings there. A funded account is needed to render. Face keeps the key in memory. Disconnect clears it in this tab. [Manage keys](https://openrouter.ai/settings/keys) revokes it on OpenRouter.
+
+**Review render** shows your choices before payment. **Pay & send** shares the selected video (including recorded sound and any camera footage) or its link with OpenRouter and the chosen provider. Estimates use published per-second rates, rounded up to the cent. Actual pricing, likeness and sound can vary.
+
+Keep the tab open while sending. After submission, closing the panel does not cancel a charge. Reopen AI Render to check on progress. The tab keeps a job ID in session storage for recovery after refresh. Reconnect with the same account to check it. If submission is uncertain, check [account activity](https://openrouter.ai/activity) before starting another job. Save the result promptly, as provider downloads can expire.
+
+Run `node tools/check_render.cjs` for offline request and download checks.
 
 ## Lighting and HD stills
 
@@ -118,7 +135,7 @@ On the GNM Head, tap **Copy my face** and allow the camera. Relax your face for 
 
 - **Record** counts down from three and films him upright (720 × 1280) for up to a minute. **Voice** adds the microphone and **Me too** shows your camera in the top half. Turn him, change the light or switch to Mesh while it runs. The clip opens in a preview to share or save, as MP4 where the browser can make one and WebM otherwise.
 - He keeps eye contact while you look at the camera or at the screen. Only a clear look up or down moves his eyes.
-- The camera picture is read on the device and never sent. It is only recorded with **Me too**, and a clip stays in the page until you save or share it. The camera turns off on Stop, on leaving the tab, or when the page is hidden.
+- The camera is processed on the device. Only **Me too** includes your camera picture in the recording. A clip stays in the page until you save, share or send it for a paid render. The camera turns off on Stop, on leaving the tab, or when the page is hidden.
 - [track-worker.js](./track-worker.js) runs MediaPipe's [Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) in a background worker. The library and model (Apache-2.0) are in [mediapipe](./mediapipe) and load only when first used, about 8 MB. The library can report usage metrics to Google, so the worker blocks every request to another site.
 - [track.js](./track.js) turns MediaPipe's 51 readings into the head's OpenXR shapes, removes your resting face and smooths the result. Run `node tools/check_track.cjs` after changing it. [tape.js](./tape.js) films him, and `node tools/check_tape.cjs` checks the framing.
 

@@ -998,14 +998,15 @@ function draw(exportSize=0,sticker=false,hd=null,captureGuide=false){
  // Keep the viewer camera intact when a timed close-up finishes.
  const zoomCue=rig?.speech?.zoom||0;
  // Keep the entire sticker silhouette in frame even on a close-up.
- const split=rig&&!$('#marks').hidden&&(!exportSize||captureGuide);
+ const portrait=captureGuide==='portrait';
+ const split=portrait||rig&&!$('#marks').hidden&&(!exportSize||captureGuide);
  const framing=split ? 1.17*scale*(1+.35*zoomCue) : sticker ? .86+.15*zoomCue : scale*(1+.61*zoomCue);
  const ground=$('#shadow').style;
  ground.top=(h*.5+(rig ? .143 : .138)*z*framing)+'px';
  ground.width=((rig ? .21 : .28)*z*framing)+'px';ground.opacity=clamp(1-Math.abs(pitch)*3-Math.abs(offset)*20-3*zoomCue,0,1);
  const shift=split ? offset-.018 : sticker ? .026 : offset+(rig ? .029 : .022)-(framing-1)*.049;
  gl.uniform4f(loc('camera'),yaw,pitch,framing,shift);
- if(split){
+ if(split&&!portrait){
   drawMarks($('#marks'),rig,canvas.width,canvas.height,z*dpr,framing,shift,yaw,pitch);
   if($('#stage').dataset.view==='dots')return;
  }

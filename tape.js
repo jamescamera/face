@@ -82,15 +82,16 @@ const Tape=(()=>{
    const type=(rec.mimeType||chunks[0].type||'video/webm').split(';')[0];
    return new File(chunks,'Face-copy.'+(type.includes('mp4')?'mp4':'webm'),{type});
   });
+  let ended=0;
   const timer=setTimeout(()=>stop(),LIMIT*1000);
   function stop(){
    if(over)return done;
-   over=true;clearTimeout(timer);
+   ended=performance.now();over=true;clearTimeout(timer);
    if(rec&&rec.state!=='inactive')rec.stop();
    onend?.();
    return done;
   }
-  return {frame,stop,done,seconds:()=>(performance.now()-began)/1000};
+  return {frame,stop,done,seconds:()=>((ended||performance.now())-began)/1000};
  }
  return {able,start,layout,crop,clock,W,H,LIMIT};
 })();

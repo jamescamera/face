@@ -115,6 +115,7 @@ if(typeof document!=='undefined')(()=>{
  let worker=null,ready=null,stream=null,rig=null,loop=0,session=0,busy=false,before=0,mirror=true;
  let resume=false,wasNeutral=false,rest=null,samples=[],steady=null,goal=null,shown=null,seen=0,sentAt=0,last=0,lock=null,frameWait=0;
  const roll=$('#roll'),withSound=$('#rollSound'),withMe=$('#rollMe'),count=$('#count'),card=$('#tapeCard'),film=$('#tapeVideo');
+ let lastTake=null;
  let tape=null,mic=null,sound=null,counting=0,filmed=null,address=null,note='',ticked=-1;
  const open=()=>!panel.hidden,busyFilming=()=>!!(tape||counting);
  // After a failure the first button offers another go.
@@ -214,7 +215,7 @@ if(typeof document!=='undefined')(()=>{
  }
  function quietMic(){mic?.getTracks().forEach(t=>t.stop());mic=null;sound?.close?.().catch(()=>{});sound=null}
  function forget(){
-  card.hidden=true;film.pause();film.removeAttribute('src');film.load();filmed=null;
+  card.hidden=true;film.pause();film.removeAttribute('src');film.load();filmed=lastTake=null;
   if(address)URL.revokeObjectURL(address);address=null;
   if(open())filming();
  }
@@ -247,6 +248,7 @@ if(typeof document!=='undefined')(()=>{
   // The camera may have gone while counting.
   if(!stream){counting=0;quietMic();filming();return}
   ticked=-1;
+  const duet=withMe.getAttribute('aria-pressed')==='true';
   const now=tape=Tape.start({mic,context:sound,you:withMe.getAttribute('aria-pressed')==='true'?video:null,face:()=>middle,mirror,onend:()=>{if(tape===now){tape=null;filming()}}});
   counting=0;
   if(!note)tell('Recording.');filming();label('Finish  0:00');
@@ -255,13 +257,19 @@ if(typeof document!=='undefined')(()=>{
   if(tape===now)tape=null;
   quietMic();note='';filming();
   if(!file){tell('That recording failed. Try once more.');note='That recording failed. Try once more.';return}
+  lastTake={file,seconds:now.seconds(),duet,source:'Copy my face'};
   filmed=file;address=URL.createObjectURL(file);film.src=address;
   const save=$('#tapeSave');save.href=address;save.download=file.name;
   let sharing=false;try{sharing=!!navigator.canShare?.({files:[file]})}catch{/* Save still works. */}
   $('#tapeShare').hidden=!sharing;card.hidden=false;filming();
-  if(stream)tell('Here’s your video. It’s only on this device until you share it.');
+  if(stream)tell('Saved in this tab. Share or render when ready.');
   film.play().catch(()=>{});
  }
+ $('#aiTape').onclick=()=>{
+  if(!lastTake)return;
+  film.pause();
+  if(!FaceRender.reopen())FaceRender.open(lastTake);
+ };
  roll.onclick=record;
  for(const b of [withSound,withMe])b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');
  $('#tapeAgain').onclick=()=>{forget();if(stream)tell('He’s copying you.');else if(failed){close();launch()}};
@@ -282,7 +290,7 @@ if(typeof document!=='undefined')(()=>{
   loop=requestAnimationFrame(animate);$('#quitTrack').focus({preventScroll:true});
   if(!navigator.mediaDevices?.getUserMedia||!window.Worker||!window.createImageBitmap){tell('This browser can’t share its camera. Try Chrome or Safari.');return}
   failed=false;again.textContent='Reset face';
-  tell('Allow the camera. The picture never leaves this device.');
+  tell('Allow the camera. Tracking runs on this device.');
   let asking=true;
   const loading=wake();loading.catch(()=>{});
   try{

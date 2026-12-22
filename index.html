@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
@@ -9,6 +10,7 @@
 <link rel="stylesheet" href="studio.css?v=film2">
 <link rel="stylesheet" href="keeper.css?v=1">
 <link rel="stylesheet" href="lift.css?v=1">
+<link rel="stylesheet" href="ai-render.css?v=1">
 </head>
 <body data-model="gnm">
 <div id="sky" class="fling" aria-hidden="true"></div>
@@ -107,7 +109,7 @@
   <b id="count" aria-hidden="true" hidden></b>
   <section id="tapeCard" hidden aria-label="Your video">
     <video id="tapeVideo" controls playsinline loop></video>
-    <div><button id="tapeShare">Share</button><a id="tapeSave">Save</a><button id="tapeAgain">Again</button></div>
+    <div><button id="tapeShare">Share</button><a id="tapeSave">Save</a><button id="aiTape" class="aiOpen">AI Render</button><button id="tapeAgain">Again</button></div>
   </section>
   <button id="tilt" class="body" hidden title="Let him feel your phone move"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="2" transform="rotate(14 12 12)"/><path d="M4 8q-2 4 0 8M20 8q2 4 0 8"/></svg>Tilt to move him</button>
   <div id="rings" class="play" aria-hidden="true"><i data-part="handL"></i><i data-part="handR"></i><i data-part="crown"></i><i data-part="footL"></i><i data-part="footR"></i><i data-part="hips"></i></div>
@@ -135,6 +137,7 @@
   <section id="noGL" hidden>
     <video controls playsinline loop preload="none" aria-label="Four-second split performance demo"></video>
     <p>Interactive controls need WebGL 2. Try opening Face in Chrome or Safari.</p>
+    <button class="aiOpen" id="aiFallback">AI Render</button>
     <div><a href="perform/Face-Beat.mp4" download>Save demo</a><a href="perform/">ComfyUI workflows</a></div>
   </section>
 </main>
@@ -225,6 +228,7 @@
       </div>
       </div>
       <div id="handoff">
+        <button id="aiTalk" class="aiOpen">AI Render</button>
         <a href="perform/" target="_blank" rel="noopener">ComfyUI workflows &#8599;&#xfe0e;</a>
         <button id="wav" hidden>Save WAV</button>
       </div>
@@ -299,6 +303,58 @@
   <div id="sliders"></div>
 </aside>
 <div id="hint" role="status">Drag to rotate &nbsp;·&nbsp; Pinch or scroll to zoom</div>
+<dialog id="ai" aria-labelledby="aiTitle">
+  <div class="aiHead"><h2 id="aiTitle">AI Render</h2>
+    <button id="aiAccount" hidden>Disconnect</button>
+    <button id="aiClose" aria-label="Close AI Render" autofocus>×</button>
+  </div>
+  <div id="aiSetup">
+    <div id="aiSources">
+      <button id="aiOwn" hidden>My take</button>
+      <button id="aiFile">Choose video</button>
+      <input type="file" hidden id="aiInput" accept="video/mp4,video/webm,.mp4,.webm">
+      <button id="aiHosted">Video link</button>
+      <button id="aiDemo">Demo</button>
+    </div>
+    <form id="aiURL" hidden>
+      <input type="url" id="aiLink" placeholder="https://…/clip.mp4" aria-label="Hosted video URL" required autocomplete="off" spellcheck="false">
+      <button>Preview</button>
+    </form>
+  </div>
+  <div id="aiScreen">
+    <video id="aiVideo" controls playsinline loop preload="metadata" aria-label="Video preview"></video>
+    <p id="aiEmpty">Choose a 3–15 second MP4 or WebM for Gemini Omni, or a direct HTTPS video link for HappyWan.</p>
+  </div>
+  <div id="aiReview" hidden>
+    <div class="aiReadout"><b id="aiEngine"></b><span id="aiTime"></span></div>
+    <div id="aiLooks" role="group" aria-label="Render style">
+      <button data-style="studio" aria-pressed="true"><i></i>Studio</button>
+      <button data-style="chrome" aria-pressed="false"><i></i>Chrome</button>
+      <button data-style="clay" aria-pressed="false"><i></i>Clay</button>
+      <button data-style="noir" aria-pressed="false"><i></i>Noir</button>
+    </div>
+    <div class="aiReadout">
+      <select id="aiQuality" aria-label="Output resolution"></select>
+      <a id="aiRate" target="_blank" rel="noopener noreferrer">Pricing</a>
+    </div>
+    <p id="aiTerms"></p>
+  </div>
+  <div id="aiProgress" hidden><progress aria-label="Rendering"></progress></div>
+  <p id="aiStatus" role="status" aria-live="polite"></p>
+  <div id="aiActions">
+    <a id="aiConnect" target="_blank" rel="noopener noreferrer" hidden>Connect OpenRouter ↗</a>
+    <button id="aiGo" hidden>Generate</button>
+    <button id="aiResume" hidden>Check render</button>
+    <a id="aiDownload" hidden download="Face-render.mp4">Save video</a>
+    <button id="aiShare" hidden>Share</button>
+  </div>
+  <div id="aiLinks">
+    <button id="aiRetry" hidden>Restart sign-in</button>
+    <button id="aiRestart" hidden>New render</button>
+    <a id="aiHistory" href="https://openrouter.ai/activity" target="_blank" rel="noopener noreferrer" hidden>Account activity ↗</a>
+    <a id="aiKeys" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer" hidden>Manage keys ↗</a>
+  </div>
+</dialog>
 <script src="bust.js?v=1"></script>
 <script src="hair.js?v=collar1"></script>
 <script src="occlusion.js?v=body1"></script>
@@ -313,17 +369,19 @@
 <script src="lift.js?v=1"></script>
 <script src="hotel.js?v=1"></script>
 <script src="bellhop.js?v=1"></script>
-<script src="view.js?v=copy1"></script>
+<script src="view.js?v=ai1"></script>
 <script src="lighting.js?v=3"></script>
 <script src="clips.js?v=pose1"></script>
 <script src="speech.js?v=pose1"></script>
 <script src="pose.js?v=1"></script>
 <script src="director.js?v=direct1"></script>
-<script src="voice.js?v=ease1"></script>
+<script src="render-api.js?v=1"></script>
+<script src="ai-render.js?v=1"></script>
+<script src="voice.js?v=ai1"></script>
 <script src="people.js?v=1"></script>
 <script src="mind.js?v=1"></script>
 <script src="game.js?v=1"></script>
-<script src="tape.js?v=2"></script>
-<script src="track.js?v=3"></script>
+<script src="tape.js?v=ai1"></script>
+<script src="track.js?v=ai1"></script>
 </body>
 </html>
