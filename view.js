@@ -1,6 +1,6 @@
 'use strict';
 const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
-const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]}};
+const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]}};
 let current=models.gnm,parts=current.parts;
 let yaw=0,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
 // Camera-space lighting. The worker uses the same direction as the shader.
@@ -21,9 +21,23 @@ function shader(kind,src){
  const sh=gl.createShader(kind); gl.shaderSource(sh,'#version 300 es\n'+src);gl.compileShader(sh);
  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh);
 }
-function setup(){
- program=gl.createProgram();
- shader(gl.VERTEX_SHADER,`
+// The same shaders draw the portrait and the full figure. Each has its own
+// camera, shadow scale and way of placing a vertex.
+const HEAD_VIEW={distance:.71,near:.1714,far:3.6,span:.54,range:.3,grain:1,centre:'vec3(0.,.023,0.)',lift:.023};
+function buildProgram(view){
+ const f=x=>x.toFixed(6),figure=view!==HEAD_VIEW,{near:n,far}=view;
+ const defines=`#define DISTANCE ${f(view.distance)}
+ #define SPAN ${f(view.span)}
+ #define RANGE ${f(view.range)}
+ #define GRAIN ${f(view.grain)}
+ #define CENTRE ${view.centre}
+ #define LIFT ${f(view.lift)}
+ #define DEPTH_A ${f((far+n)/(far-n))}
+ #define DEPTH_B ${f(2*far*n/(far-n))}
+ ${figure?'#define FIGURE':''}
+`;
+ const p=program=gl.createProgram();
+ shader(gl.VERTEX_SHADER,defines+(figure?'uniform vec3 origin,sway;uniform mat4 place;'+SKELETON:'')+`
  layout(location=0) in vec3 p;
  layout(location=1) in vec3 n;
  layout(location=2) in vec2 uv;
@@ -58,39 +72,57 @@ function setup(){
  vec3 b=vec3(c*a.x+s*a.z,a.y,c*a.z-s*a.x);
  return vec3(b.x,f*b.y-d*b.z,d*b.y+f*b.z);
  }
+ #ifdef FIGURE
+ mat4 limb;
+ // Directions on the head go through its joint before the camera.
+ vec3 facing(vec3 a){return turn(mat3(limb)*(mat3(place)*a));}
+ #else
+ #define facing turn
+ #endif
  void main(){
+ #ifdef FIGURE
+ limb=surface==-6?mat4(1.):skeleton();
+ #endif
  vec3 point=p;
- normal=turn(n);tex=uv;
+ normal=facing(n);tex=uv;
  strand=vec3(0.);bindPoint=rest;
- if(surface==9){point=(neck*vec4(p,1.)).xyz;normal=turn(mat3(neck)*n);}
+ if(surface==9){point=(neck*vec4(p,1.)).xyz;normal=facing(mat3(neck)*n);}
  else if(surface==4){
   point=(head*vec4(p,1.)).xyz;
-  normal=turn(mat3(head)*n);
-  strand=turn(mat3(head)*rest);
+  normal=facing(mat3(head)*n);
+  strand=facing(mat3(head)*rest);
   // Use the overall volume for broad light and individual strands for glints.
-  bindPoint=turn(mat3(head)*volume(p));
+  bindPoint=facing(mat3(head)*volume(p));
  }else if(surface==10){
   point=(head*vec4(p,1.)).xyz;
-  strand=turn(mat3(head)*rest);
-  normal=bindPoint=turn(mat3(head)*volume(p));
+  strand=facing(mat3(head)*rest);
+  normal=bindPoint=facing(mat3(head)*volume(p));
  }else if(surface==11){
   // Moustache and brows arrive already posed with the skin.
-  strand=turn(rest);
+  strand=facing(rest);
   vec3 q=transpose(mat3(head))*(p-head[3].xyz);
-  normal=bindPoint=turn(mat3(head)*normalize(vec3(q.x*1.5,q.y*.1,q.z)));
+  normal=bindPoint=facing(mat3(head)*normalize(vec3(q.x*1.5,q.y*.1,q.z)));
  }
  // Bind-space coordinates follow the eye through both joint rotations.
  vec3 centre=rest.x>0.?eyeL:eyeR;
  eye=(rest-centre)/.0056;
  vec3 delta=point-(head*vec4(centre,1.)).xyz;
- cornea=turn(delta);
+ cornea=facing(delta);
  socket=(transpose(mat3(head))*delta).xy/.0056;
  local=transpose(mat3(head))*(point-head[3].xyz);
  lowerTooth=step(.001,-jaw);
- vec3 pos=turn(point-vec3(0.,.023,0.))+vec3(0.,.023+camera.w,0.);
+ #ifdef FIGURE
+ vec3 world=(place*vec4(point,1.)).xyz+shift*shiftScale;
+ if(surface==4||surface==10)world+=(transpose(mat3(limb))*sway)*smoothstep(.02,-.10,p.y);
+ point=(limb*vec4(world,1.)).xyz;
+ #endif
+ vec3 pos=turn(point-CENTRE)+vec3(0.,LIFT+camera.w,0.);
  position=pos;
- float depth=.71-pos.z;
- gl_Position=vec4(pos.xy*frame*camera.z,(1.1*depth-.36),depth);
+ float depth=DISTANCE-pos.z;
+ gl_Position=vec4(pos.xy*frame*camera.z,DEPTH_A*depth-DEPTH_B,depth);
+ #ifdef FIGURE
+ if(surface==-6)tex=p.xz;
+ #endif
  int texel=gl_VertexID+aoBase;
  ao=aoBase<0?vec2(1.):min(texelFetch(aoMap,ivec2(texel%1024,texel/1024),0).rg,1.);
  coverage=1.;
@@ -104,7 +136,7 @@ function setup(){
   gl_Position.xy+=vec2(-along.y,along.x)*n.x*wide/(viewport*.5)*depth;
  }
  }`);
- shader(gl.FRAGMENT_SHADER,`
+ shader(gl.FRAGMENT_SHADER,defines+`
  precision highp float;
  uniform sampler2D img;
  uniform highp sampler2D occluders;
@@ -135,16 +167,16 @@ function setup(){
  // Depth increases toward the light. Use a slope bias on grazing surfaces.
  float shadowDepth(vec2 uv){
   float d=texture(occluders,uv).r;
-  return traced?d:.3*(1.-2.*d);
+  return traced?d:RANGE*(1.-2.*d);
  }
  float contact(float ndl){
-  vec3 p=lightSpace*(position-vec3(0.,.023+verticalShift,0.));
-  vec2 uv=p.xy/.54+.5;
-  float z=p.z+(traced?.00048:.0007)+(traced?.0011:.0017)*(1.-ndl);
+  vec3 p=lightSpace*(position-vec3(0.,LIFT+verticalShift,0.));
+  vec2 uv=p.xy/SPAN+.5;
+  float z=p.z+GRAIN*((traced?.00048:.0007)+(traced?.0011:.0017)*(1.-ndl));
   if(surface==4||surface>=10){
    // Light filters through the outer hairs before the locks block it.
    float sum=0.;
-   for(int i=0;i<4;i++)sum+=smoothstep(.0006,.009,shadowDepth(uv+vec2(i&1,i>>1)*.004-.002)-z);
+   for(int i=0;i<4;i++)sum+=smoothstep(.0006*GRAIN,.009*GRAIN,shadowDepth(uv+vec2(i&1,i>>1)*.004-.002)-z);
    return sum*.25;
   }
   // Search both sides of a shadow edge before choosing the penumbra.
@@ -156,18 +188,18 @@ function setup(){
   vec2 disc=vec2(cos(turnBy),sin(turnBy));
   const mat2 stepAngle=mat2(-.73737,.67549,-.67549,-.73737);
   for(int i=0;i<9;i++){
-   float r=.0035*sqrt(float(i)/8.);
-   gap+=clamp(shadowDepth(uv+disc*r/.54)-z-r*(1.-ndl),0.,.030);
+   float r=.0035*GRAIN*sqrt(float(i)/8.);
+   gap+=clamp(shadowDepth(uv+disc*r/SPAN)-z-r*(1.-ndl),0.,.030*GRAIN);
    disc=stepAngle*disc;
   }
   if(!traced&&gap==0.)return 0.;
-  float radius=clamp(.0011+gap*(lighting==0?.040:.024),.0011,.005);
+  float radius=clamp(.0011*GRAIN+gap*(lighting==0?.040:.024),.0011*GRAIN,.005*GRAIN);
   float amount=0.;
   for(int j=0;j<32;j++){
    if(j>=taps)break;
    float r=radius*sqrt((float(j)+.5)/float(taps));
-   float d=shadowDepth(uv+disc*r/.54)-z;
-   amount+=smoothstep(.0,.00065,d-r*(1.-ndl)*1.75);
+   float d=shadowDepth(uv+disc*r/SPAN)-z;
+   amount+=smoothstep(.0,.00065*GRAIN,d-r*(1.-ndl)*1.75);
    disc=stepAngle*disc;
   }
   return amount/float(taps);
@@ -188,12 +220,125 @@ function setup(){
   float det=dot(px,a);
   return normalize(abs(det)*N-amount*sign(det)*(slope.x*a+slope.y*b));
  }
+ #ifdef FIGURE
+ uniform vec4 soles;
+ uniform vec2 lifted;
+ float grainOf(vec2 p){return fract(sin(dot(floor(p),vec2(12.9898,78.233)))*43758.5453);}
+ // Bend the normal by a height in metres worked out in the shader.
+ vec3 crumple(vec3 N,float h){
+  vec3 px=dFdx(position),py=dFdy(position),a=cross(py,N),b=cross(N,px);
+  float det=dot(px,a);
+  return normalize(abs(det)*N-sign(det)*(dFdx(h)*a+dFdy(h)*b));
+ }
+ // Ribs fade out as they shrink towards a pixel.
+ float ribs(float angle,float count){
+  float w=count*length(fwidth(normalize(tex)));
+  return cos(angle*count)*(1.-smoothstep(.6,1.9,w));
+ }
+ // The figure's clothes and hands. tex holds the direction around the limb and
+ // bindPoint how far along it a point lies. See tools/build_body.py.
+ vec4 dressed(vec3 N,vec3 V,vec3 L){
+  bool warm=lighting==1,noir=lighting==2;
+  vec3 lamp=warm?vec3(1.55,.87,.42):vec3(1.04,1.,.97),bounce=warm?vec3(.87,.83,1.04):vec3(.91,.96,1.09);
+  vec3 c=bindPoint;
+  float around=atan(tex.y,tex.x),facing=dot(N,V);
+  vec3 pigment=vec3(.5),face=N;
+  float cloth=1.,sheen=0.,shine=0.;
+  if(surface==-1){
+   bool sleeve=c.x>-.95;
+   float band=sleeve?smoothstep(-.058,-.052,c.x):1.-smoothstep(.052,.058,c.y);
+   float yoke=c.z>-.9?smoothstep(-.139,-.135,c.z):0.;
+   band=max(band,yoke);
+   float r=ribs(around,sleeve?mix(34.,30.,band):mix(120.,112.,band));
+   float fold=.0016*sin(c.x*62.+2.*sin(around*2.))*float(sleeve)*(1.-band)*(.35+.65*sin(around+c.x*9.));
+   N=crumple(N,(.0009+.0010*band)*r+fold);
+   pigment=vec3(.0098,.0108,.0185)*(1.+.40*r)*(1.-.12*band);
+   sheen=.030;
+  }else if(surface==-3){
+   float knee=exp(-90.*c.x*c.x),hem=exp(-60.*c.y*c.y);
+   float h=.0034*knee*sin(c.x*88.+3.*sin(around))*(.5+.5*cos(around-1.6))+.0026*hem*sin(c.y*74.+2.4*sin(around+1.));
+   N=crumple(N,h);
+   float edge=1.-smoothstep(.0,.0016,abs(c.y-.022));
+   float weave=.94+.12*grainOf(vec2(around*170.,c.y*900.))*(1.-smoothstep(.2,1.4,fwidth(c.y*900.)));
+   pigment=vec3(.215,.172,.118)*weave*(1.-.28*edge*step(c.y,.03));
+   sheen=.022;
+  }else if(surface==-4){
+   float r=ribs(around,30.);
+   N=crumple(N,.0007*r);
+   float stripe=smoothstep(-.001,.001,c.y+.030)*smoothstep(-.001,.001,-.016-c.y)+smoothstep(-.001,.001,c.y+.058)*smoothstep(-.001,.001,-.044-c.y);
+   pigment=mix(vec3(.80,.105,.022),vec3(.80,.76,.68),stripe)*(1.+.12*r);
+   sheen=.02;
+  }else if(surface==-5){
+   float sole=1.-smoothstep(.0205,.0215,c.x);
+   float toe=smoothstep(.800,.806,c.y)*smoothstep(.030,.031,c.x);
+   float laces=smoothstep(.35,.36,c.y)*(1.-smoothstep(.66,.67,c.y))*step(.052,c.x)*(1.-smoothstep(.50,.56,abs(c.z)));
+   float lace=laces*smoothstep(-.1,.25,sin(c.y*104.)-.25*abs(c.z));
+   pigment=mix(vec3(.62,.60,.555),vec3(.70,.68,.63),max(sole,toe));
+   pigment*=1.-.42*exp(-pow((c.x-.0215)*900.,2.));
+   pigment=mix(pigment,vec3(.80,.79,.76),lace);pigment*=1.-.35*laces*(1.-lace);
+   N=crumple(N,.0022*lace);
+   if(c.x>.0975&&c.y<.3)pigment*=.25;
+   shine=.05;cloth=.6;
+  }else{
+   cloth=0.;
+   pigment=vec3(.545,.292,.205);
+   shine=.018;
+  }
+  float l=dot(N,L),key=max(0.,l),shadow=shadowed?contact(max(0.,dot(face,L))):0.;
+  float open=ao.r,fill=max(0.,dot(N,normalize(vec3(-L.x,.18,.4))));
+  float rim=pow(max(0.,dot(N,normalize(vec3(warm?-.65:.7,.33,-.6)))),3.),fres=pow(1.-max(dot(N,V),0.),3.);
+  if(mode==1){
+   vec3 clay=vec3(.71,.66,.58)*((.27+.22*fill+.16*N.y)*open+.70*key*(1.-.9*shadow))+(.19*rim+.03*fres)*open;
+   return vec4(clay*mix(bounce,lamp,key),1.);
+  }
+  if(mode==3)return vec4(vec3(.016,.03,.029)*(.55+.6*key+.28*fill),1.);
+  if(mode==2)return vec4(vec3(.48,.63,.57)*(.43+.52*key+.12*fill),1.);
+  vec3 sky=mix(vec3(.29,.25,.23),vec3(.48,.5,.57),N.y*.5+.5);
+  vec3 dim=mix(pow(vec3(open),vec3(.62,.92,1.)),vec3(open),cloth);
+  vec3 soft=mix(vec3(max(0.,(l+.46)/1.46),max(0.,(l+.24)/1.24),max(0.,(l+.18)/1.18)),vec3(max(0.,(l+.12)/1.12)),cloth);
+  vec3 lit=1.-shadow*mix(vec3(.74,.87,.90),vec3(.90),cloth);
+  vec3 col=pigment*((sky+.16*fill)*bounce*(noir?.29:1.)*dim*1.05+lamp*soft*lit*(noir?1.6:warm?1.1:.83));
+  col+=lamp*shine*pow(max(0.,dot(N,normalize(L+V))),26.)*(1.-shadow);
+  col+=bounce*(sheen*fres+.03*rim)*(noir?.4:1.)*(.3+.7*open);
+  // The inside of a sleeve or trouser leg.
+  if(!gl_FrontFacing&&surface!=-2)col*=.22;
+  return vec4(col,1.);
+ }
+ float ground(){
+  // Shoes darken the floor where they touch it. The key light adds the rest.
+  vec2 at=tex;
+  float near=0.;
+  for(int i=0;i<2;i++){
+   vec2 d=(at-(i==0?soles.xy:soles.zw)-vec2(0.,.075))*vec2(8.5,4.6);
+   float up=i==0?lifted.x:lifted.y;
+   near=max(near,exp(-dot(d,d)*(1.-.6*smoothstep(.1,.6,up)))*(1.-smoothstep(.12,.9,up)));
+  }
+  float fade=1.-smoothstep(.75,1.55,length(at-(soles.xy+soles.zw)*.5));
+  // Beyond the shadow map there is nothing to cast one.
+  vec3 q=lightSpace*(position-vec3(0.,LIFT+verticalShift,0.));
+  float key=max(abs(q.x),abs(q.y))<SPAN*.495&&abs(q.z)<RANGE*.98?contact(.55):0.;
+  return (1.-(1.-.52*near)*(1.-(lighting==2?.55:.30)*key))*fade;
+ }
+ #endif
  void main(){
+ #ifdef FIGURE
+ if(surface==-6){frag=vec4(vec3(.02,.018,.015),ground());return;}
+ #endif
  if(floatingHead && (surface==9 || (surface==5 && bindPoint.y < -.041-.056*smoothstep(.016,.099,bindPoint.z))))discard;
  if(surface==6){frag=vec4(lighting==2?vec3(.075):vec3(.155,.103,.086),.57);return;}
- vec3 N=normalize(normal),V=normalize(vec3(0.,0.,.71)-position);
+ vec3 N=normalize(normal),V=normalize(vec3(0.,0.,DISTANCE)-position);
  if(dot(N,V)<0.)N=-N;
  vec3 L=normalize(keyDirection),H=normalize(L+V);
+ #ifdef FIGURE
+ if(surface<0){
+  vec4 c=dressed(N,V,L);
+  if(lighting==2&&mode<2)c.rgb=vec3(pow(max(0.,dot(c.rgb,vec3(.25,.66,.09))),1.08)*1.16);
+  frag=vec4(pow(max(c.rgb,vec3(0.)),vec3(1./2.2)),1.);
+  return;
+ }
+ // The jumper covers the cut edge of the portrait's neck.
+ if(surface==5&&bindPoint.y<-.150)discard;
+ #endif
  bool warm=lighting==1,noir=lighting==2;
  vec3 lamp=warm?vec3(1.55,.87,.42):vec3(1.04,1.,.97);
  vec3 bounce=warm?vec3(.87,.83,1.04):vec3(.91,.96,1.09);
@@ -349,8 +494,14 @@ function setup(){
  }
  frag=vec4(pow(max(col,vec3(0.)),vec3(1./2.2)),coverage);
  }`);
- gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);
- uniforms.clear();occlusion=createOcclusion();gl.useProgram(program);
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+ const names=new Map();
+ return {p,loc(name){if(!names.has(name))names.set(name,gl.getUniformLocation(p,name));return names.get(name)}};
+}
+function setup(){
+ const main=buildProgram(HEAD_VIEW);
+ uniforms.clear();occlusion=createOcclusion();
+ program=main.p;gl.useProgram(program);
  gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
 }
 // A repeatable strip of pigment and highlight offsets shared by every lock.
@@ -744,6 +895,7 @@ function drawEdges(part){
  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,part.triangles);
 }
 function draw(exportSize=0,sticker=false,hd=null,captureGuide=false){
+ if(current.body&&current.ready){current.body.paint(exportSize);return}
  if(!current.ready||!parts.length)return;
  const w=exportSize||canvas.clientWidth,h=exportSize||canvas.clientHeight;
  if(!w||!h)return;
@@ -861,7 +1013,7 @@ function aim(){
  return {x:clamp(x,-1.1,1.1),y:clamp(y,-.7,.7),k:follow.amount*side*side*(3-2*side)};
 }
 const followGap=()=>Math.abs(follow.toX-follow.x)+Math.abs(follow.toY-follow.y)+Math.abs(follow.on-follow.amount);
-const moving=()=>glide||home||zoomGoal!==null||tween||followGap()>.002;
+const moving=()=>glide||home||zoomGoal!==null||tween||followGap()>.002||current.body?.awake;
 function settle(){
  const last=tween;
  glide=home=zoomGoal=tween=null;
@@ -936,6 +1088,7 @@ function tick(time){
   }
   updatePose();
  }
+ current.body?.step(dt);
  animating=!!(spinning||performing||moving());
  draw();
  frame=animating?requestAnimationFrame(tick):0;
@@ -1043,14 +1196,9 @@ async function show(name){
   return;
  }
  if(!m.ready){
-  showError('Loading '+(name==='gnm'?'GNM Head':'scan')+'…',false);
+  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body'}[name]+'…',false);
   try{
-   // Rapid model switches share one fetch and cannot replace a later selection.
-   if(!m.pending){
-    const detail=m===models.gnm&&fetch('skin-detail.jpg?v=3').then(async r=>r.ok?new Uint8Array(await r.arrayBuffer()):null).catch(()=>null);
-    m.pending=fetchModel(m).then(bytes=>parse(bytes,m,detail)).finally(()=>{m.pending=null});
-   }
-   await m.pending;
+   await loadModel(m);
   }catch(e){
    if(m.url)URL.revokeObjectURL(m.url);
    m.url=null;
@@ -1060,7 +1208,10 @@ async function show(name){
   }
  }
  if(id!==selection)return;
+ if(current.body&&current!==m)current.body.leave();
+ const arrived=current!==m;
  current=m;parts=m.parts;
+ if(m.body&&arrived)m.body.enter();
  setDownload(m);
  if(m.rigs.length){
   const rig=m.rigs[0];
@@ -1073,15 +1224,31 @@ async function show(name){
  }
  $('#photo').disabled=false;
  document.body.classList.add('ready');
- draw();window.dispatchEvent(new Event('portraitready'));
+ draw();if(m.body)run();window.dispatchEvent(new Event('portraitready'));
 }
-function selectedModel(){return location.hash==='#scan'?'scan':'gnm'}
+function selectedModel(){return {'#scan':'scan','#body':'body'}[location.hash]||'gnm'}
+// The full figure borrows the portrait's head, so that has to load first.
+async function loadModel(m){
+ if(m.ready)return;
+ // Rapid model switches share one fetch and cannot replace a later selection.
+ m.pending??=(async()=>{
+  if(m===models.body){
+   await loadModel(models.gnm);
+   m.body=await createBody(models.gnm.rigs[0],models.gnm);m.ready=true;
+   return;
+  }
+  const detail=m===models.gnm&&fetch('skin-detail.jpg?v=3').then(async r=>r.ok?new Uint8Array(await r.arrayBuffer()):null).catch(()=>null);
+  await parse(await fetchModel(m),m,detail);
+ })().finally(()=>{m.pending=null});
+ await m.pending;
+}
 modelButtons.forEach(b=>b.onclick=()=>{
  hideHint();
  const name=b.dataset.model;
  history.replaceState(null,'','#'+name);
  if(document.body.dataset.model!==name||!document.body.classList.contains('ready'))show(name);
 });
+$('#tilt').onclick=()=>current.body?.tilt();
 $('#retry').onclick=()=>show(selectedModel());
 window.addEventListener('hashchange',()=>show(selectedModel()));
 new ResizeObserver(()=>{if(!document.body.classList.contains('encoding'))draw()}).observe(canvas);
@@ -1121,10 +1288,11 @@ function showNotice(message){
  setTimeout(hideHint,3200);
 }
 
-function zoom(k){home=zoomGoal=null;scale=clamp(scale*k,.68,3.35)}
+const nearest=()=>current.body?7:3.35;
+function zoom(k){home=zoomGoal=null;scale=clamp(scale*k,.68,nearest())}
 function easeZoom(k){
  if(reduced.matches){zoom(k);repaint();return}
- home=null;zoomGoal=clamp((zoomGoal??scale)*k,.68,3.35);
+ home=null;zoomGoal=clamp((zoomGoal??scale)*k,.68,nearest());
  if(!frame)run();
 }
 // Aim at the pointer, or back at the camera once it leaves the page.
@@ -1153,10 +1321,12 @@ function distance(){
 }
 const velocity={x:0,y:0,time:0};
 canvas.onpointerdown=e=>{
+ if(!pointers.size&&current.body?.grab(e)){hideHint();canvas.setPointerCapture(e.pointerId);return}
  hideHint();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);
  glide=home=zoomGoal=null;velocity.x=velocity.y=0;spin(false)
 };
 canvas.onpointermove=e=>{
+ if(current.body?.drag(e))return;
  const prev=pointers.get(e.pointerId);if(!prev)return;
  if(pointers.size===2){
  const d=distance();pointers.set(e.pointerId,e);
@@ -1171,6 +1341,7 @@ canvas.onpointermove=e=>{
  repaint()
 };
 canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
+ if(current.body?.drop(e))return;
  if(!pointers.delete(e.pointerId)||pointers.size||e.type!=='pointerup')return;
  // Carry a flick on, but stop dead if the pointer was held still first.
  if(!reduced.matches&&e.timeStamp-velocity.time<70&&Math.hypot(velocity.x,velocity.y)>.0004){

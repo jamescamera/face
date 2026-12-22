@@ -5,6 +5,22 @@
 // view changes. Occlusion is baked once per vertex in the resting pose.
 // shadows.js remains the reference for HD stills and shares this projection.
 const SHADOW_SPAN=.54,SHADOW_DEPTH=.3;
+// Shared by every vertex shader that follows the full figure's skeleton.
+const SKELETON=`
+ layout(location=5) in vec4 joints;
+ layout(location=6) in vec4 weights;
+ layout(location=7) in vec3 shift;
+ uniform highp sampler2D bones;
+ uniform float shiftScale;
+ mat4 skeleton(){
+  mat4 m=mat4(0.);
+  for(int i=0;i<4;i++){
+   if(weights[i]==0.)continue;
+   int j=int(joints[i]+.5);
+   m+=weights[i]*mat4(texelFetch(bones,ivec2(0,j),0),texelFetch(bones,ivec2(1,j),0),texelFetch(bones,ivec2(2,j),0),vec4(0.,0.,0.,1.));
+  }
+  return transpose(m);
+ }`;
 function lightMatrix(light){
  const unit=v=>{const n=Math.hypot(...v);return v.map(x=>x/n)};
  const z=unit(light),x=unit(Math.abs(z[1])>.999?[1,0,0]:[z[2],0,-z[0]]);
@@ -24,9 +40,11 @@ function link(vertex,fragment){
  const names={};
  return {p,loc:n=>n in names?names[n]:names[n]=gl.getUniformLocation(p,n)};
 }
-function createOcclusion(){
- const LIVE=1024,BAKE=512,ROW=1024;
- const place=`
+// The full figure passes its own scale, resolution and skeleton.
+function createOcclusion({span=SHADOW_SPAN,range=SHADOW_DEPTH,grain=1,live:LIVE=1024,bake:BAKE=512,matrix:follow=null,prepare=null}={}){
+ const ROW=1024;
+ const place=`${follow?SKELETON:''}
+ uniform vec3 centre;
  uniform mat4 bind;
  uniform vec2 camera;
  uniform mat3 light;
@@ -35,9 +53,9 @@ function createOcclusion(){
   vec3 b=vec3(c*a.x+s*a.z,a.y,c*a.z-s*a.x);
   return vec3(b.x,f*b.y-d*b.z,d*b.y+f*b.z);
  }
- vec3 project(vec3 p){return light*turn((bind*vec4(p,1.)).xyz-vec3(0.,.023,0.));}`;
+ vec3 project(vec3 p){return light*turn(${follow?'(skeleton()*vec4((bind*vec4(p,1.)).xyz+shift*shiftScale,1.)).xyz':'(bind*vec4(p,1.)).xyz'}-centre);}`;
  const caster=link(`layout(location=0) in vec3 p;${place}
- void main(){vec3 q=project(p);gl_Position=vec4(q.xy/${SHADOW_SPAN/2},-q.z/${SHADOW_DEPTH},1.);}`,
+ void main(){vec3 q=project(p);gl_Position=vec4(q.xy/${(span/2).toFixed(4)},-q.z/${range.toFixed(4)},1.);}`,
  'void main(){}');
  // One point per vertex, written to its own texel. Additive blending sums the
  // directions, so no pixels are read back to the CPU.
@@ -56,9 +74,9 @@ function createOcclusion(){
   gl_PointSize=1.;
   vec3 N=normalize(volume?vec3(p.x*1.4,.5*(p.y-.009+sqrt((p.y-.009)*(p.y-.009)+.0016))-.038,p.z):n);
   float facing=dot(N,toward);
-  vec3 q=project(p+N*.0011);
-  float z=${SHADOW_DEPTH}*(1.-2.*texture(depths,q.xy/${SHADOW_SPAN}+.5).r);
-  float open=1.-smoothstep(.0008,volume?.010:.0028,z-q.z);
+  vec3 q=project(p+N*${(.0011*grain).toFixed(5)});
+  float z=${range.toFixed(4)}*(1.-2.*texture(depths,q.xy/${span.toFixed(4)}+.5).r);
+  float open=1.-smoothstep(${(.0008*grain).toFixed(5)},volume?.010:${(.0028*grain).toFixed(5)},z-q.z);
   value=weight*open*(volume?.67*(.5+.5*facing):max(facing,0.));
  }`,`flat in float value;out vec4 frag;void main(){frag=vec4(value);}`);
  function target(size){
@@ -74,9 +92,10 @@ function createOcclusion(){
   return {texture,frame,size};
  }
  const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
- const bound=(part,rig)=>rig?part.surface===9?rig.neck:part.solid?rig.head:identity:identity;
- function cast(map,parts,rig,matrix,yaw,pitch){
-  gl.useProgram(caster.p);
+ const ready=(c,centre)=>{if(prepare)prepare(c,centre);else gl.uniform3f(c.loc('centre'),0,.023,0)};
+ const bound=(part,rig)=>follow?follow(part):rig?part.surface===9?rig.neck:part.solid?rig.head:identity:identity;
+ function cast(map,parts,rig,matrix,yaw,pitch,centre){
+  gl.useProgram(caster.p);ready(caster,centre);
   gl.bindFramebuffer(gl.FRAMEBUFFER,map.frame);
   gl.viewport(0,0,map.size,map.size);gl.clear(gl.DEPTH_BUFFER_BIT);
   gl.uniform2f(caster.loc('camera'),yaw,pitch);
@@ -112,7 +131,7 @@ function createOcclusion(){
    const toward=[r*Math.cos(a),y,r*Math.sin(a)],matrix=lightMatrix(toward);
    for(let pass=0;pass<(hair.length?2:1);pass++){
     cast(map,pass?parts:bare,rig,matrix,0,0);
-    gl.useProgram(gather.p);
+    gl.useProgram(gather.p);ready(gather);
     gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
     gl.viewport(0,0,ROW,height);
     gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);

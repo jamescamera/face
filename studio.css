@@ -4,7 +4,7 @@
   --lift:0 10px 24px #23251c0c,0 2px 3px #23251c0c,inset 0 1px white;
 }
 * {box-sizing:border-box}
-[hidden],body[data-model=scan] .gnm,body[data-model=gnm] .scan {display:none!important}
+[hidden],body:not([data-model=gnm]) .gnm,body:not([data-model=scan]) .scan,body:not([data-model=body]) .body,[data-model=body] #download {display:none!important}
 body {
   margin:0;height:100vh;height:100dvh;overflow:hidden;
   padding:max(var(--edge)*.75,env(safe-area-inset-top)) max(var(--edge),env(safe-area-inset-right)) max(var(--edge)*.75,env(safe-area-inset-bottom)) max(var(--edge),env(safe-area-inset-left));
@@ -404,11 +404,11 @@ body[data-light="2"] #light[aria-expanded=true] {background:var(--ink)}
 #noGL a {background:var(--ink);color:white;padding:11px 15px;font-weight:600;font-size:13px;border-radius:24px}
 
 /* Guessing game */
-#mind {position:absolute;z-index:2;left:var(--edge);top:22px;height:42px;padding:0 17px 0 13px;border-radius:21px;background:var(--ink);color:white;font-weight:600;font-size:13px;letter-spacing:-.01em;box-shadow:0 5px 14px #23251c26}
-#mind svg {width:17px;color:#ff9b78}
-#mind:hover {background:#41433f}
-body:not(.ready) #mind,:is(.game-open,.voice-open,.expr-open) #mind,.game-open :is(#timeline,#controls) {display:none}
-body[data-light="2"] #mind {background:#f8f8f5;color:var(--ink)}
+#mind,#tilt {position:absolute;z-index:2;left:var(--edge);top:22px;height:42px;padding:0 17px 0 13px;border-radius:21px;background:var(--ink);color:white;font-weight:600;font-size:13px;letter-spacing:-.01em;box-shadow:0 5px 14px #23251c26}
+#mind svg,#tilt svg {width:17px;color:#ff9b78}
+#mind:hover,#tilt:hover {background:#41433f}
+body:not(.ready) :is(#mind,#tilt),:is(.game-open,.voice-open,.expr-open) #mind,.game-open :is(#timeline,#controls) {display:none}
+body[data-light="2"] :is(#mind,#tilt) {background:#f8f8f5;color:var(--ink)}
 /* One height for every step, so the portrait never jumps in size. */
 #game {width:min(440px,100vw - 2 * var(--edge) - 16px);padding:0 6px 6px;min-height:218px}
 #game:not([hidden]) {display:flex;flex-direction:column}
@@ -436,7 +436,7 @@ body[data-light="2"] #mind {background:#f8f8f5;color:var(--ink)}
   #game :is(#replies,#teach,#actions) .lead:hover {background:#474844}
 }
 @media(max-width:700px),(max-height:520px) {
-  #mind {top:8px;height:38px;font-size:12px;padding:0 13px 0 10px}
+  #mind,#tilt {top:8px;height:38px;font-size:12px;padding:0 13px 0 10px}
   #line {font-size:18px;min-height:62px}
   #game {min-height:210px}
 }

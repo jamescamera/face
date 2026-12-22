@@ -62,6 +62,18 @@ Open [the game](./#guess) or choose **Read my mind** on the animated head. Think
 
 Characters and questions live in [people.js](./people.js), one line per character. Run `node tools/check_mind.cjs` after editing it. The check plays every character twice, once with perfect answers and once with one answer in ten wrong or unsure.
 
+## Body
+
+Choose **Body**, or open [the page there](./#body), for a very lanky full-length version of the same portrait. Drag any part of him to pull him about, lift him off the floor or drop him. A quick tap pokes him, and dragging empty space orbits. On a phone he also leans, stumbles and flails as you tilt or shake it. iPhones ask for permission first, through **Tilt to move him**. On a computer, shaking the browser window does the same.
+
+[body.js](./body.js) is a small spring-and-rod puppet that drives the skeleton on the graphics card. The head is the animated portrait, with its own hair, eyes and expressions. The body underneath is Google’s [GNM Body](https://google.github.io/GNM/body/) (Apache-2.0) with its limb bones lengthened. His proportions and clothes are invented, not measured. Motion readings are used on the device and never stored or sent.
+
+Run `node tools/check_body.cjs` after changing the puppet. To rebuild the model, download the GNM Body and Head model files, install `numpy` and `scipy`, then run:
+
+```bash
+python tools/build_body.py gnm_body.npz gnm_head.npz Face-Hair.glb body.bin
+```
+
 ## GNM Head fit
 
 The same video was fitted with Google's [GNM Head](https://github.com/google/gnm) parametric model (Apache-2.0). GNM Prediction found dense landmarks on each frame and estimated an initial head. Its optimizer then solved one shared identity plus a per-frame expression and pose across the clip. The fit covers the face, eyes, teeth, tongue and neck. The skin is textured by projecting 18 clean frames of the video back onto the fitted mesh: front views plus both sides, leaving out frames where a hand covers the face or the mouth is wide open. Each texel takes its colour mostly from the frame that saw it most directly, and only where it was visible. About 64% of the skin was seen. The rest, mainly the back of the head and under the jaw, is filled by spreading the nearest seen colours across the mesh surface. The original GNM texture includes painted hair, eyebrows and a moustache. Photo mode adds a separate 3D hairstyle over the scalp. In Photo mode the viewer shades the iris, sclera and mouth interior procedurally. The gaze sliders rotate the eye joints alongside the eyelid shapes. The colour and reflections are artistic approximations.
