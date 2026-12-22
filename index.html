@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
 <meta name="description" content="An interactive 3D self-portrait. Sculpt expressions, replay the GNM performance and download both models.">
-<link rel="stylesheet" href="studio.css?v=fling1">
+<link rel="stylesheet" href="studio.css?v=track1">
 </head>
 <body data-model="gnm">
 <div id="sky" class="fling" aria-hidden="true"></div>
@@ -47,6 +47,8 @@
   <canvas tabindex="0" aria-label="3D portrait. Drag or use arrow keys to rotate, pinch or use plus and minus to zoom. Home resets the view."></canvas>
   <canvas id="marks" hidden aria-label="Facial motion guide"></canvas>
   <button id="mind" class="gnm" title="Think of someone and I’ll guess who"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3q0 9 8 10-8 0-8 9 0-9-8-9 8-1 8-10ZM19 2v6m-3-3h6"/></svg>Read my mind</button>
+  <button id="copy" class="gnm" title="Your camera moves his face"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M9 9v1.5M15 9v1.5M8.5 14.5q3.500 3.200 7 0"/></svg>Copy my face</button>
+  <div id="preview" hidden><video id="you" muted playsinline autoplay aria-label="Your camera"></video><canvas id="youDots" aria-hidden="true"></canvas></div>
   <button id="tilt" class="body" hidden title="Let him feel your phone move"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="2" transform="rotate(14 12 12)"/><path d="M4 8q-2 4 0 8M20 8q2 4 0 8"/></svg>Tilt to move him</button>
   <div id="rings" class="play" aria-hidden="true"><i data-part="handL"></i><i data-part="handR"></i><i data-part="crown"></i><i data-part="footL"></i><i data-part="footR"></i><i data-part="hips"></i></div>
   <div id="hud" class="play">
@@ -202,6 +204,12 @@
       <div id="actions"></div>
       <button id="forget" hidden>Forget what I’ve taught you</button>
     </section>
+    <section id="track" hidden aria-label="Copy my face">
+      <p id="trackLine" role="status"></p>
+      <button id="centre" title="Relax your face, look straight ahead and tap">Reset face</button>
+      <button id="flip" aria-pressed="true" title="Move like a mirror image">Mirror</button>
+      <button id="quitTrack">Stop</button>
+    </section>
     <div id="controls">
       <div id="looks" role="group" aria-label="Surface">
         <button aria-pressed="true"><i></i>Photo</button>
@@ -234,7 +242,7 @@
 <script src="kit.js?v=1"></script>
 <script src="wall.js?v=2"></script>
 <script src="fling.js?v=1"></script>
-<script src="view.js?v=fling1"></script>
+<script src="view.js?v=track1"></script>
 <script src="lighting.js?v=3"></script>
 <script src="clips.js?v=pose1"></script>
 <script src="speech.js?v=pose1"></script>
@@ -244,5 +252,6 @@
 <script src="people.js?v=1"></script>
 <script src="mind.js?v=1"></script>
 <script src="game.js?v=1"></script>
+<script src="track.js?v=1"></script>
 </body>
 </html>

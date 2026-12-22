@@ -36,7 +36,8 @@ function buildProgram(view){
  #define DEPTH_B ${f(2*far*n/(far-n))}
  ${figure?'#define FIGURE':''}
 `;
- const p=program=gl.createProgram();
+ // Leave the portrait's own program in place when the figure builds another.
+ const kept=program,p=program=gl.createProgram();
  shader(gl.VERTEX_SHADER,defines+(figure?'uniform vec2 lens;uniform vec3 origin,sway;uniform mat4 place;'+SKELETON:'')+`
  layout(location=0) in vec3 p;
  layout(location=1) in vec3 n;
@@ -497,6 +498,7 @@ function buildProgram(view){
  }
  frag=vec4(pow(max(col,vec3(0.)),vec3(1./2.2)),coverage);
  }`);
+ program=kept;
  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
  const names=new Map();
  return {p,loc(name){if(!names.has(name))names.set(name,gl.getUniformLocation(p,name));return names.get(name)}};
@@ -912,8 +914,8 @@ function draw(exportSize=0,sticker=false,hd=null,captureGuide=false){
    occlusion.matrix=lightMatrix(lights[lighting].key);
    occlusion.cast(occlusion.live,mode===0&&rig?.hair?[...parts,rig.hair]:parts,rig,occlusion.matrix,yaw,pitch);
   }
-  gl.useProgram(program);
  }
+ gl.useProgram(program);
  gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const rig=current.rigs[0];
  const z=Math.min(w*(rig ? 4.27 : 3.72),h*(rig ? 3.12 : 3.37));
@@ -1180,7 +1182,7 @@ function showError(message,retry=true){
 }
 async function show(name){
  window.cancelRender?.();
- window.closeVoice?.();window.closeGame?.();
+ window.closeVoice?.();window.closeGame?.();window.closeTrack?.();
  const id=++selection,m=models[name];
  settle();perform(false);spin(false);openPanel(false);
  document.body.dataset.model=name;
@@ -1261,7 +1263,7 @@ $('#retry').onclick=()=>show(selectedModel());
 window.addEventListener('hashchange',()=>show(selectedModel()));
 new ResizeObserver(()=>{if(!document.body.classList.contains('encoding'))draw()}).observe(canvas);
 canvas.addEventListener('webglcontextlost',e=>{
- e.preventDefault();window.closeVoice?.();window.closeGame?.();selection++;
+ e.preventDefault();window.closeVoice?.();window.closeGame?.();window.closeTrack?.();selection++;
  // Nothing made in the old context may be drawn in the new one.
  current.body?.leave();current={parts:[],rigs:[]};parts=current.parts;
  spin(false);perform(false);

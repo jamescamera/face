@@ -90,6 +90,14 @@ Choose **Fling**, or open [the game](./#fling). Drag anywhere to pull the lanky 
 
 [fling.js](./fling.js) starts with the rules, which need no browser, followed by the drawing and controls. The best climb stays in this browser. Run `node tools/check_fling.cjs` after changing the rules or the puppet. Three simulated players of different skill climb as far as they can, and it checks that the dotted path matches the real flight. [kit.js](./kit.js) holds the sounds, camera and sharing that both lanky games use.
 
+## Copy my face
+
+On the GNM Head, tap **Copy my face** and allow the camera. Relax your face for a second while it learns how you look at rest. After that he follows your head, eyes, brows, lids, jaw and mouth. **Mirror** switches between a mirror image and his own left and right. **Reset face** learns your resting face again, which helps after moving the phone.
+
+- The camera picture is read on the device and is never recorded or sent. The camera turns off on Stop, on leaving the tab, or when the page is hidden.
+- [track-worker.js](./track-worker.js) runs MediaPipe's [Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) in a background worker. The library and model (Apache-2.0) are in [mediapipe](./mediapipe) and load only when first used, about 8 MB. The library can report usage metrics to Google, so the worker blocks every request to another site.
+- [track.js](./track.js) turns MediaPipe's 51 readings into the head's OpenXR shapes, removes your resting face and smooths the result. Run `node tools/check_track.cjs` after changing it.
+
 ## GNM Head fit
 
 The same video was fitted with Google's [GNM Head](https://github.com/google/gnm) parametric model (Apache-2.0). GNM Prediction found dense landmarks on each frame and estimated an initial head. Its optimizer then solved one shared identity plus a per-frame expression and pose across the clip. The fit covers the face, eyes, teeth, tongue and neck. The skin is textured by projecting 18 clean frames of the video back onto the fitted mesh: front views plus both sides, leaving out frames where a hand covers the face or the mouth is wide open. Each texel takes its colour mostly from the frame that saw it most directly, and only where it was visible. About 64% of the skin was seen. The rest, mainly the back of the head and under the jaw, is filled by spreading the nearest seen colours across the mesh surface. The original GNM texture includes painted hair, eyebrows and a moustache. Photo mode adds a separate 3D hairstyle over the scalp. In Photo mode the viewer shades the iris, sclera and mouth interior procedurally. The gaze sliders rotate the eye joints alongside the eyelid shapes. The colour and reflections are artistic approximations.
