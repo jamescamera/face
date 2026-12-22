@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
-const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]},play:{file:'body.bin',parts:[],rigs:[]},fling:{file:'body.bin',parts:[],rigs:[]},keeper:{file:'body.bin',parts:[],rigs:[]}};
-const games={play:b=>createWallGame(b),fling:b=>createFlingGame(b),keeper:b=>createKeeperGame(b)};
+const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]},play:{file:'body.bin',parts:[],rigs:[]},fling:{file:'body.bin',parts:[],rigs:[]},keeper:{file:'body.bin',parts:[],rigs:[]},lift:{file:'body.bin',parts:[],rigs:[]}};
+const games={play:b=>createWallGame(b),fling:b=>createFlingGame(b),keeper:b=>createKeeperGame(b),lift:b=>createLiftGame(b)};
 let current=models.gnm,parts=current.parts;
 let yaw=0,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
 // Camera-space lighting. The worker uses the same direction as the shader.
@@ -174,7 +174,7 @@ function buildProgram(view){
  in vec3 bindPoint;
  #ifdef FIGURE
  in vec3 pattern;
- uniform bool keeper;
+ uniform bool keeper,bellhop;
  #endif
  flat in float lowerTooth;
  uniform vec4 lids;
@@ -296,7 +296,20 @@ function buildProgram(view){
     if(front>.5&&abs(p.y-2.017-p.x*.62)<.018&&abs(p.x+.019)<.023)pigment=ink;
     pigment*=1.+.065*r;
    }
-   pigment=mix(pigment,keeper?ink:chalk,front*(1.-smoothstep(.06,.16,mark)));
+   if(bellhop){
+    // Double-breasted scarlet tunic, with piping at cuffs and hem.
+    vec3 gold=vec3(1.,.55,.098);
+    float braid=float(sleeve&&abs(c.x+.074)<.011||!sleeve&&abs(p.y-1.694)<.009);
+    pigment=mix(vec3(.67,.024,.042),vec3(.165,.01,.025),band)*(1.+.13*r);
+    if(front>.5){
+     float d=abs(abs(p.x)-.066);
+     float buttons=length(vec2(d,mod(p.y-1.72,.105)-.0525));
+     if(p.y>1.73&&p.y<2.22&&buttons<.016){braid=1.;shine=.31;}
+     if(abs(p.x-.093)<.004&&p.y<2.23)braid=.78;
+    }
+    if(!sleeve&&abs(p.y-2.24)<.009)braid=.87;
+    pigment=mix(pigment,gold,braid);
+   }else pigment=mix(pigment,keeper?ink:chalk,front*(1.-smoothstep(.06,.16,mark)));
    sheen=.033;
   }else if(surface==-3){
    float knee=exp(-90.*c.x*c.x),hem=exp(-60.*c.y*c.y);
@@ -309,6 +322,8 @@ function buildProgram(view){
    if(keeper){
     pigment=mix(ink,lime,step(.965,abs(tex.x))*step(.15,abs(c.z)));
     if(abs(c.x)<.14)pigment*=.52;
+   }else if(bellhop){
+    pigment=mix(vec3(.025,.024,.055),vec3(.96,.44,.06),step(.955,abs(tex.x))*step(.15,abs(c.z)));
    }else pigment*=1.-.18*seam;
    sheen=.022;
   }else if(surface==-4){
@@ -331,7 +346,8 @@ function buildProgram(view){
    if(keeper&&max(sole,max(toe,lace))<.1)pigment=vec3(.99,.095,.025);
    N=crumple(N,.0022*lace);
    if(c.x>.0975&&c.y<.3)pigment*=.25;
-   shine=.05;cloth=.6;
+   if(bellhop){pigment=mix(vec3(.032,.016,.023),vec3(.11,.054,.027),sole);}
+   shine=bellhop?.24:.05;cloth=.6;
   }else{
    cloth=0.;
    pigment=vec3(.545,.292,.205);
@@ -1235,7 +1251,7 @@ async function show(name){
  const id=++selection,m=models[name];
  settle();perform(false);spin(false);openPanel(false);
  document.body.dataset.model=name;
- canvas.setAttribute('aria-label',m===models.keeper?'Keeper. Tap the rings to save. Q, A, Z cover the left, E, D, C the right. P pauses.':canvasLabel);
+ canvas.setAttribute('aria-label',m===models.lift?'Lift Off. Hold the screen or Space to fart while Yoshi sleeps. Let go before he opens his eyes. P pauses.':m===models.keeper?'Keeper. Tap the rings to save. Q, A, Z cover the left, E, D, C the right. P pauses.':canvasLabel);
  modelButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===name));
  setDownload(m);
  if(!gl){
@@ -1251,7 +1267,7 @@ async function show(name){
   return;
  }
  if(!m.ready){
-  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body',play:'game',fling:'game',keeper:'Keeper'}[name]+'…',false);
+  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body',play:'game',fling:'game',keeper:'Keeper',lift:'Lift Off'}[name]+'…',false);
   try{
    await loadModel(m);
   }catch(e){
@@ -1281,7 +1297,7 @@ async function show(name){
  document.body.classList.add('ready');
  draw();if(m.body)run();window.dispatchEvent(new Event('portraitready'));
 }
-function selectedModel(){return {'#scan':'scan','#body':'body','#play':'play','#fling':'fling','#keeper':'keeper'}[location.hash]||'gnm'}
+function selectedModel(){return {'#scan':'scan','#body':'body','#play':'play','#fling':'fling','#keeper':'keeper','#lift':'lift'}[location.hash]||'gnm'}
 // The full figure borrows the portrait's head, so that has to load first.
 async function loadModel(m){
  if(m.ready)return;

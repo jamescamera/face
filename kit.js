@@ -8,6 +8,7 @@ const Kit={
   let audio=null,on=true;
   try{on=localStorage.getItem('face-sound')!=='off'}catch{/* Private browsing. */}
   const kit={
+   get context(){return on?audio:null},
    wake(){
     if(!on)return;
     try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume?.()}catch{audio=null}

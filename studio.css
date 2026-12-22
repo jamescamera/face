@@ -334,25 +334,30 @@ body[data-light="2"] #light svg {fill:currentColor}
  #models {justify-self:center}
  .voice-open #lighting {grid-column:1/-1}
 }
-/* Fit all six tabs beside the tools without scrolling the page. */
-@media(max-width:1010px){
- #models button {padding-inline:12px}
+/* Fit all seven tabs beside the tools without scrolling the page. */
+@media(max-width:1110px){
+ #models button {padding-inline:10px}
 }
-@media(max-width:800px){
+@media(max-width:864px){
  #models span {display:none}
  #models button {padding-inline:9px}
 }
-@media(max-width:585px){
+@media(min-width:701px) and (max-width:750px){
+ #download {padding:0;width:44px}
+ #download span {display:none}
+}
+@media(max-width:615px){
  header {grid-template-columns:minmax(0,1fr) auto;gap:6px}
  h1 {position:absolute;clip-path:inset(50%)}
- #models {grid-column:1;width:100%;max-width:358px;justify-self:start;padding:3px}
- #models button {flex:1 1 auto;padding-inline:1px;font-size:clamp(10.5px,3vw,12px)}
+ #models {grid-column:1;width:100%;max-width:410px;justify-self:start;padding:3px}
+ #models button {flex:1 1 auto;padding-inline:1px;font-size:clamp(10px,2.91vw,12px)}
  .exports {grid-column:2;gap:3px}
  .exports>*,#light,#download {width:36px;height:36px}
 }
 @media(max-width:359px){
  .exports>*,#light,#download {width:31px;height:34px}
  #models {padding:2px}
+ body:is([data-model=gnm],[data-model=scan]) #models button {letter-spacing:-.04em}
 }
 @media(max-width:760px),(max-height:520px){
  #lighting {display:grid;width:min(100%,376px);padding:7px;gap:6px;grid-template-columns:1fr auto;border-radius:18px}

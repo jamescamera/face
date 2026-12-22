@@ -409,6 +409,9 @@ async function createBody(rig,gnm){
  const P=puppet.points,look={x:0,y:0,z:0,vx:0,vy:0,vz:0,toX:0,toY:0},curl={L:.30,R:.30};
  const shapes=Object.fromEntries(CONTROLS.map(([label,a,b])=>[label,b?[b,a]:[a,{}]]));
  const FACES={
+  strain:{'Puff cheeks':.96,'Brows down':.52,Blink:.42,'Press lips':.52},
+  guilty:{Smile:.28,'Wide eyes':.84,'Brows up':.91,'Press lips':.36},
+  relief:{Smile:.62,Blink:.65,'Jaw open':.36,Oo:.49},
   calm:{Smile:.22,'Brows up':.06},
   held:{'Brows up':.75,'Wide eyes':.35,'Jaw open':.16,Oo:.22},
   whoa:{'Brows up':1,'Wide eyes':.65,'Jaw open':.62,Oo:.2},
@@ -610,8 +613,9 @@ async function createBody(rig,gnm){
   const turn=self.scene?.head?.(look)||spinTo.times(spinTo.times(spinTo.about([0,1,0],look.y),spinTo.about([1,0,0],look.x)),spinTo.about([0,0,1],look.z));
   gl.useProgram(shader.p);fallback();
   upload(skeleton.update(puppet,turn,curl,self.scene?.headScale));
-  const keeper=self.scene?.keeper,light=keeper?0:lighting,surfaceMode=keeper?0:mode;
-  const all=[...headParts,...clothes],matrix=lightMatrix(lights[light].key),shadowed=surfaceMode<2&&!keeper;
+  const keeper=self.scene?.keeper,bellhop=self.scene?.bellhop,arcade=keeper||bellhop;
+  const light=arcade?0:lighting,surfaceMode=arcade?0:mode;
+  const all=[...headParts,...clothes],matrix=lightMatrix(lights[light].key),shadowed=surfaceMode<2&&!arcade;
   if(shadowed)shade.cast(shade.live,[...skins,...clothes],null,matrix,yaw,pitch,cam.centre);
   const loc=shader.loc;
   gl.useProgram(shader.p);
@@ -622,7 +626,7 @@ async function createBody(rig,gnm){
   gl.uniform4f(loc('camera'),yaw,pitch,cam.framing,cam.shift);
   gl.uniform3fv(loc('origin'),cam.centre);gl.uniform3fv(loc('sway'),sway);
   gl.uniform1i(loc('bones'),3);gl.uniform1f(loc('shiftScale'),info.head.scale);
-  gl.uniform1i(loc('floatingHead'),0);gl.uniform1i(loc('lighting'),light);gl.uniform1i(loc('keeper'),!!keeper);
+  gl.uniform1i(loc('floatingHead'),0);gl.uniform1i(loc('lighting'),light);gl.uniform1i(loc('keeper'),!!keeper);gl.uniform1i(loc('bellhop'),!!bellhop);
   gl.uniform3fv(loc('keyDirection'),lights[light].key);
   gl.uniform1i(loc('shadowed'),shadowed);gl.uniform1i(loc('traced'),0);gl.uniform1i(loc('clayOcclusion'),surfaceMode!==0);
   gl.uniform1i(loc('occluders'),1);gl.uniform1i(loc('aoMap'),2);

@@ -101,6 +101,17 @@ Open [Keeper](./#keeper) and choose **Kick off**. Tap or click the ring before t
 
 [keeper.js](./keeper.js) runs the shots and drives the existing skeleton. [stadium.js](./stadium.js) draws the ground, gloves, balls and match card. [match.js](./match.js) connects the controls, HUD and sound. Run `node tools/check_keeper.cjs` to check shot timing, scoring, glove alignment and recovery on narrow and wide goals.
 
+## Lift Off
+
+Choose **Lift** or [go straight to Hotel Yoshi](./#lift). You've got 30 seconds to power a hotel lift by farting. Hold anywhere in the lift or hold **Space** while the cat sleeps. Keep an eye on his ears.
+
+- When the amber **!** appears, let go for an extra floor. Wait for the next snore before you start again. Three clean escapes in a row earn a double-speed rainbow fart.
+- If Yoshi catches you, he rings the bell and drops the lift two floors. Release and wait for him to nod off.
+- **P** or **Escape** pauses and resumes the ride. Switching away also pauses. Sound and your best floor are remembered in this browser.
+- At checkout you can share or download the hotel incident report, including your longest fart. Share the challenge link to give a friend the same sequence of catnaps and a floor to beat.
+
+[lift.js](./lift.js) runs the clock, reactions and pose. [hotel.js](./hotel.js) draws the lift, Yoshi and the report. [bellhop.js](./bellhop.js) handles input, sound and the 3D portrait. Run `node tools/check_lift.cjs` for the timing, scoring, pose and pause checks.
+
 ## GNM Head fit
 
 The same video was fitted with Google's [GNM Head](https://github.com/google/gnm) parametric model (Apache-2.0). GNM Prediction found dense landmarks on each frame and estimated an initial head. Its optimizer then solved one shared identity plus a per-frame expression and pose across the clip. The fit covers the face, eyes, teeth, tongue and neck. The skin is textured by projecting 18 clean frames of the video back onto the fitted mesh: front views plus both sides, leaving out frames where a hand covers the face or the mouth is wide open. Each texel takes its colour mostly from the frame that saw it most directly, and only where it was visible. About 64% of the skin was seen. The rest, mainly the back of the head and under the jaw, is filled by spreading the nearest seen colours across the mesh surface. The original GNM texture includes painted hair, eyebrows and a moustache. Photo mode adds a separate 3D hairstyle over the scalp. In Photo mode the viewer shades the iris, sclera and mouth interior procedurally. The gaze sliders rotate the eye joints alongside the eyelid shapes. The colour and reflections are artistic approximations.
