@@ -4,7 +4,7 @@
   --lift:0 10px 24px #23251c0c,0 2px 3px #23251c0c,inset 0 1px white;
 }
 * {box-sizing:border-box}
-[hidden],body:not([data-model=gnm]) .gnm,body:not([data-model=scan]) .scan,body:not([data-model=body]) .body,body:not([data-model=play]) .play,body:not([data-model=fling]) .fling,body:not([data-model=play],[data-model=fling]) .arcade,:is([data-model=body],[data-model=play],[data-model=fling]) #download,:is([data-model=play],[data-model=fling]) footer {display:none!important}
+[hidden],body:not([data-model=gnm]) .gnm,body:not([data-model=scan]) .scan,body:not([data-model=body]) .body,body:not([data-model=play]) #stage>.play,body:not([data-model=fling]) .fling,body:not([data-model=play],[data-model=fling]) .arcade,:is([data-model=body],[data-model=play],[data-model=fling]) #download,:is([data-model=play],[data-model=fling]) footer {display:none!important}
 body {
   margin:0;height:100vh;height:100dvh;overflow:hidden;
   padding:max(var(--edge)*.75,env(safe-area-inset-top)) max(var(--edge),env(safe-area-inset-right)) max(var(--edge)*.75,env(safe-area-inset-bottom)) max(var(--edge),env(safe-area-inset-left));
@@ -120,7 +120,6 @@ h2 {font-size:16px;letter-spacing:-.035em;margin:0 auto 0 0}
   #looks i,#models span {display:none}
   #controls #express {width:42px}
   #express .short {display:none}
-  #models button {padding:0 11px}
 }
 @media(max-width:366px) {
   #controls #express {width:42px}
@@ -335,28 +334,25 @@ body[data-light="2"] #light svg {fill:currentColor}
  #models {justify-self:center}
  .voice-open #lighting {grid-column:1/-1}
 }
-@media(max-width:480px){
- #models span {display:none}
- #models button {padding:0 9px}
- h1 {margin-right:-6px}
- h1 span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Fit all six tabs beside the tools without scrolling the page. */
+@media(max-width:1010px){
+ #models button {padding-inline:12px}
 }
-@media(max-width:378px){
- #models button {padding:0 7px}
- .exports {gap:3px}
+@media(max-width:800px){
+ #models span {display:none}
+ #models button {padding-inline:9px}
+}
+@media(max-width:585px){
+ header {grid-template-columns:minmax(0,1fr) auto;gap:6px}
+ h1 {position:absolute;clip-path:inset(50%)}
+ #models {grid-column:1;width:100%;max-width:358px;justify-self:start;padding:3px}
+ #models button {flex:1 1 auto;padding-inline:1px;font-size:clamp(10.5px,3vw,12px)}
+ .exports {grid-column:2;gap:3px}
  .exports>*,#light,#download {width:36px;height:36px}
 }
-@media(max-width:362px){
- #models button {padding:0 6px;font-size:12px}
-}
-@media(max-width:425px){
- h1 {position:absolute;clip-path:inset(50%)}
- #models {grid-column:1;justify-self:start}
- .exports {grid-column:3}
-}
-@media(max-width:345px){
- #models button {padding:0 5px;font-size:11px}
- .exports>*,#light,#download {width:33px;height:36px}
+@media(max-width:359px){
+ .exports>*,#light,#download {width:31px;height:34px}
+ #models {padding:2px}
 }
 @media(max-width:760px),(max-height:520px){
  #lighting {display:grid;width:min(100%,376px);padding:7px;gap:6px;grid-template-columns:1fr auto;border-radius:18px}

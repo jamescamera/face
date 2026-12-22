@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
-const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]},play:{file:'body.bin',parts:[],rigs:[]},fling:{file:'body.bin',parts:[],rigs:[]}};
+const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]},play:{file:'body.bin',parts:[],rigs:[]},fling:{file:'body.bin',parts:[],rigs:[]},keeper:{file:'body.bin',parts:[],rigs:[]}};
+const games={play:b=>createWallGame(b),fling:b=>createFlingGame(b),keeper:b=>createKeeperGame(b)};
 let current=models.gnm,parts=current.parts;
 let yaw=0,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
 // Camera-space lighting. The worker uses the same direction as the shader.
@@ -17,9 +18,9 @@ function loc(name){
  if(id===undefined)uniforms.set(name,id=gl.getUniformLocation(program,name));
  return id;
 }
-function shader(kind,src){
+function shader(p,kind,src){
  const sh=gl.createShader(kind); gl.shaderSource(sh,'#version 300 es\n'+src);gl.compileShader(sh);
- if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(program,sh);
+ if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));gl.attachShader(p,sh);
 }
 // The same shaders draw the portrait and the full figure. Each has its own
 // camera, shadow scale and way of placing a vertex.
@@ -36,8 +37,8 @@ function buildProgram(view){
  #define DEPTH_B ${f(2*far*n/(far-n))}
  ${figure?'#define FIGURE':''}
 `;
- const p=program=gl.createProgram();
- shader(gl.VERTEX_SHADER,defines+(figure?'uniform vec2 lens;uniform vec3 origin,sway;uniform mat4 place;'+SKELETON:'')+`
+ const p=gl.createProgram();
+ shader(p,gl.VERTEX_SHADER,defines+(figure?'uniform vec2 lens;uniform vec3 origin,sway;uniform mat4 place;'+SKELETON:'')+`
  layout(location=0) in vec3 p;
  layout(location=1) in vec3 n;
  layout(location=2) in vec2 uv;
@@ -52,6 +53,9 @@ function buildProgram(view){
  out vec2 socket;
  out vec3 local;
  out vec3 bindPoint;
+ #ifdef FIGURE
+ out vec3 pattern;
+ #endif
  flat out float lowerTooth;
  uniform vec2 frame;
  centroid out vec2 tex;
@@ -81,10 +85,18 @@ function buildProgram(view){
  #endif
  void main(){
  #ifdef FIGURE
- limb=surface==-6?mat4(1.):skeleton();
+ limb=surface==-6?mat4(1.):skeleton();pattern=p;
  #endif
  vec3 point=p;
  normal=facing(n);tex=uv;
+ #ifdef FIGURE
+ // A stretched sleeve needs the inverse transpose. Cofactors also work
+ // at a folded elbow, where a blend of joints may be nearly singular.
+ if(surface<0&&surface!=-6){
+  vec3 a=limb[0].xyz,b=limb[1].xyz,c=limb[2].xyz;
+  normal=turn(mat3(cross(b,c),cross(c,a),cross(a,b))*n);
+ }
+ #endif
  strand=vec3(0.);bindPoint=rest;
  if(surface==9){point=(neck*vec4(p,1.)).xyz;normal=facing(mat3(neck)*n);}
  else if(surface==4){
@@ -139,7 +151,7 @@ function buildProgram(view){
   gl_Position.xy+=vec2(-along.y,along.x)*n.x*wide/(viewport*.5)*depth;
  }
  }`);
- shader(gl.FRAGMENT_SHADER,defines+`
+ shader(p,gl.FRAGMENT_SHADER,defines+`
  precision highp float;
  uniform sampler2D img;
  uniform highp sampler2D occluders;
@@ -160,6 +172,10 @@ function buildProgram(view){
  in vec2 socket;
  in vec3 local;
  in vec3 bindPoint;
+ #ifdef FIGURE
+ in vec3 pattern;
+ uniform bool keeper;
+ #endif
  flat in float lowerTooth;
  uniform vec4 lids;
  uniform vec2 lips;
@@ -244,7 +260,8 @@ function buildProgram(view){
   bool warm=lighting==1,noir=lighting==2;
   vec3 lamp=warm?vec3(1.55,.87,.42):vec3(1.04,1.,.97),bounce=warm?vec3(.87,.83,1.04):vec3(.91,.96,1.09);
   vec3 c=bindPoint;
-  float around=atan(tex.y,tex.x),facing=dot(N,V);
+  float around=atan(tex.y,tex.x);
+  vec3 ink=vec3(.008,.018,.054),lime=vec3(.76,.98,.022),chalk=vec3(.91,.88,.74);
   vec3 pigment=vec3(.5),face=N;
   float cloth=1.,sheen=0.,shine=0.;
   if(surface==-1){
@@ -254,9 +271,33 @@ function buildProgram(view){
    band=max(band,yoke);
    float r=ribs(around,sleeve?mix(34.,30.,band):mix(120.,112.,band));
    float fold=.0016*sin(c.x*62.+2.*sin(around*2.))*float(sleeve)*(1.-band)*(.35+.65*sin(around+c.x*9.));
-   N=crumple(N,(.0009+.0010*band)*r+fold);
-   pigment=vec3(.0098,.0108,.0185)*(1.+.40*r)*(1.-.12*band);
-   sheen=.030;
+   vec2 p=pattern.xy;
+   float front=step(.035,pattern.z)*(1.-float(sleeve));
+   float zip=front*(1.-smoothstep(.005,.008,abs(p.x)))*smoothstep(2.09,2.10,p.y);
+   float drape=.0026*sin(61.*c.y+2.4*cos(around*2.8))*exp(-21.*(c.y-.10)*(c.y-.10))*(1.-band);
+   N=crumple(N,(.0009+.0010*band)*r+fold+drape+.0018*zip);
+   pigment=vec3(.014,.026,.051)*(1.+.32*r)*(1.-.22*band);
+   float trim=step(.035,-c.x)*step(-c.x,.043)*float(sleeve);
+   pigment=mix(pigment,vec3(.31,.34,.36),trim);
+   pigment=mix(pigment,vec3(.11,.14,.16)*(.78+.21*sin(1340.*p.y)*(1.-smoothstep(.001,.004,fwidth(p.y)))),zip);
+   float tag=front*(1.-smoothstep(.008,.010,abs(p.x-.006)))*step(abs(p.y-2.277),.019);
+   pigment=mix(pigment,vec3(.93,.19,.025),tag);
+   // A small woven globe on the chest, in the space of the unposed knit.
+   vec2 badge=(p-vec2(.082,2.147))*vec2(36.,33.);
+   float mark=min(abs(length(badge)-.93),abs(length(badge*vec2(1.9,1.))-.91));
+   mark=min(mark,max(abs(badge.y-.13*badge.x*badge.x),abs(badge.x)-.88));
+   if(keeper){
+    float chevron=p.y-abs(p.x)*.42;
+    float panel=float(sleeve)*step(c.x,-.67)+float(!sleeve)*smoothstep(2.18,2.19,chevron);
+    pigment=mix(lime,ink,clamp(panel+band,0.,1.));
+    if(sleeve&&abs(c.x+.62)<.012||!sleeve&&abs(chevron-2.14)<.009)pigment=ink;
+    if(!sleeve&&abs(chevron-2.175)<.01)pigment=chalk;
+    if(front>.5&&abs(p.x-.006)<.019&&abs(p.y-1.953)<.091)pigment=ink;
+    if(front>.5&&abs(p.y-2.017-p.x*.62)<.018&&abs(p.x+.019)<.023)pigment=ink;
+    pigment*=1.+.065*r;
+   }
+   pigment=mix(pigment,keeper?ink:chalk,front*(1.-smoothstep(.06,.16,mark)));
+   sheen=.033;
   }else if(surface==-3){
    float knee=exp(-90.*c.x*c.x),hem=exp(-60.*c.y*c.y);
    float h=.0034*knee*sin(c.x*88.+3.*sin(around))*(.5+.5*cos(around-1.6))+.0026*hem*sin(c.y*74.+2.4*sin(around+1.));
@@ -264,12 +305,17 @@ function buildProgram(view){
    float edge=1.-smoothstep(.0,.0016,abs(c.y-.022));
    float weave=.94+.12*grainOf(vec2(around*170.,c.y*900.))*(1.-smoothstep(.2,1.4,fwidth(c.y*900.)));
    pigment=vec3(.215,.172,.118)*weave*(1.-.28*edge*step(c.y,.03));
+   float seam=1.-smoothstep(.018,.038,abs(abs(tex.x)-1.));
+   if(keeper){
+    pigment=mix(ink,lime,step(.965,abs(tex.x))*step(.15,abs(c.z)));
+    if(abs(c.x)<.14)pigment*=.52;
+   }else pigment*=1.-.18*seam;
    sheen=.022;
   }else if(surface==-4){
    float r=ribs(around,30.);
    N=crumple(N,.0007*r);
    float stripe=smoothstep(-.001,.001,c.y+.030)*smoothstep(-.001,.001,-.016-c.y)+smoothstep(-.001,.001,c.y+.058)*smoothstep(-.001,.001,-.044-c.y);
-   pigment=mix(vec3(.80,.105,.022),vec3(.80,.76,.68),stripe)*(1.+.12*r);
+   pigment=mix(keeper?lime:vec3(.80,.105,.022),keeper?ink:chalk,stripe)*(1.+.12*r);
    sheen=.02;
   }else if(surface==-5){
    float sole=1.-smoothstep(.0205,.0215,c.x);
@@ -279,6 +325,10 @@ function buildProgram(view){
    pigment=mix(vec3(.62,.60,.555),vec3(.70,.68,.63),max(sole,toe));
    pigment*=1.-.42*exp(-pow((c.x-.0215)*900.,2.));
    pigment=mix(pigment,vec3(.80,.79,.76),lace);pigment*=1.-.35*laces*(1.-lace);
+   float tread=1.-smoothstep(.007,.011,c.x);
+   pigment=mix(pigment,ink,tread);
+   if(c.y<.16&&c.x>.055)pigment=keeper?lime:ink;
+   if(keeper&&max(sole,max(toe,lace))<.1)pigment=vec3(.99,.095,.025);
    N=crumple(N,.0022*lace);
    if(c.x>.0975&&c.y<.3)pigment*=.25;
    shine=.05;cloth=.6;
@@ -912,8 +962,8 @@ function draw(exportSize=0,sticker=false,hd=null,captureGuide=false){
    occlusion.matrix=lightMatrix(lights[lighting].key);
    occlusion.cast(occlusion.live,mode===0&&rig?.hair?[...parts,rig.hair]:parts,rig,occlusion.matrix,yaw,pitch);
   }
-  gl.useProgram(program);
  }
+ gl.useProgram(program);
  gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const rig=current.rigs[0];
  const z=Math.min(w*(rig ? 4.27 : 3.72),h*(rig ? 3.12 : 3.37));
@@ -1178,12 +1228,14 @@ function showError(message,retry=true){
  $('#info span').textContent=message;
  $('#retry').hidden=!retry;
 }
+const canvasLabel=canvas.getAttribute('aria-label');
 async function show(name){
  window.cancelRender?.();
  window.closeVoice?.();window.closeGame?.();
  const id=++selection,m=models[name];
  settle();perform(false);spin(false);openPanel(false);
  document.body.dataset.model=name;
+ canvas.setAttribute('aria-label',m===models.keeper?'Keeper. Tap the rings to save. Q, A, Z cover the left, E, D, C the right. P pauses.':canvasLabel);
  modelButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.model===name));
  setDownload(m);
  if(!gl){
@@ -1199,7 +1251,7 @@ async function show(name){
   return;
  }
  if(!m.ready){
-  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body',play:'game',fling:'game'}[name]+'…',false);
+  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body',play:'game',fling:'game',keeper:'Keeper'}[name]+'…',false);
   try{
    await loadModel(m);
   }catch(e){
@@ -1229,15 +1281,16 @@ async function show(name){
  document.body.classList.add('ready');
  draw();if(m.body)run();window.dispatchEvent(new Event('portraitready'));
 }
-function selectedModel(){return {'#scan':'scan','#body':'body','#play':'play','#fling':'fling'}[location.hash]||'gnm'}
+function selectedModel(){return {'#scan':'scan','#body':'body','#play':'play','#fling':'fling','#keeper':'keeper'}[location.hash]||'gnm'}
 // The full figure borrows the portrait's head, so that has to load first.
 async function loadModel(m){
  if(m.ready)return;
  // Rapid model switches share one fetch and cannot replace a later selection.
  m.pending??=(async()=>{
-  if(m===models.play||m===models.fling){
+  const game=Object.keys(games).find(name=>models[name]===m);
+  if(game){
    await loadModel(models.body);
-   m.body=(m===models.play?createWallGame:createFlingGame)(models.body.body);m.ready=true;
+   m.body=games[game](models.body.body);m.ready=true;
    return;
   }
   if(m===models.body){
@@ -1360,10 +1413,10 @@ canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
   if(!frame)run();
  }
 };
-canvas.ondblclick=reset;
-canvas.onwheel=e=>{e.preventDefault();hideHint();easeZoom(Math.exp(-e.deltaY*.0012))};
+canvas.ondblclick=()=>{if(!current.body?.inner)reset()};
+canvas.onwheel=e=>{e.preventDefault();if(current.body?.inner)return;hideHint();easeZoom(Math.exp(-e.deltaY*.0012))};
 canvas.onkeydown=e=>{
- if(current===models.play||current===models.fling)return;
+ if(current.body?.inner)return;
  if(e.key===' '&&!($('#voice').hidden&&$('#game').hidden)){e.preventDefault();return}
  const action={ArrowRight:()=>yaw+=.14,ArrowLeft:()=>yaw-=.14,ArrowUp:()=>tilt(-.1),ArrowDown:()=>tilt(.1),'+':()=>zoom(1.1),'=':()=>zoom(1.1),'-':()=>zoom(.91),Home:reset,' ':()=>spin(!spinning)}[e.key];
  if(typeof action==='function'){e.preventDefault();hideHint();if(action!==reset)glide=home=null;action();repaint()}
