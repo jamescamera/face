@@ -566,3 +566,10 @@ body:not(.ready) :is(#climb,#bestTag) {visibility:hidden}
 @media(prefers-reduced-motion:reduce) {#count,#roll i {animation:none!important}}
 #track.rolling :is(#centre,#flip,#quitTrack,#rollSound,#rollMe) {visibility:hidden}
 #track.showing :is(#centre,#flip,#filming) {display:none}
+#aim {position:absolute;z-index:3;top:14px;left:50%;transform:translateX(-50%);margin:0;padding:9px 16px 9px 12px;border-radius:99px;background:var(--accent);color:white;font-weight:600;font-size:15px;white-space:nowrap;box-shadow:0 5px 14px #23251c33;pointer-events:none}
+#aim i {display:inline-block;margin-right:7px;font-style:normal;animation:upward .6s infinite alternate ease-in-out}
+#aim[hidden] {display:none}
+@keyframes upward {to {transform:translateY(-4px)}}
+@media(max-width:560px) {#aim {left:auto;right:var(--edge);transform:none}}
+@media(max-height:500px) {#aim i {display:none}}
+@media(prefers-reduced-motion:reduce) {#aim i {animation:none}}

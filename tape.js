@@ -17,13 +17,18 @@ const Tape=(()=>{
   const fill=Math.max(W/w,room/h),k=both&&!close?Math.min(fill,room/h*1.12):fill;
   return {top,room,k,...place(w,h,0,top,W,room,k)};
  }
+ // Fill a box with the camera's picture and keep the face in the middle of it.
+ function crop(w,h,bw,bh,[fx,fy]){
+  const k=Math.max(bw/w,bh/h),at=(size,room,f)=>Math.min(0,Math.max(room-size,room/2-f*size));
+  return {x:at(w*k,bw,fx),y:at(h*k,bh,fy),w:w*k,h:h*k};
+ }
  const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 
  // mic is a stream or null. you is the camera's video element or null.
- function start({mic,you,mirror,context,onend}){
+ function start({mic,you,face,mirror,context,onend}){
   const page=document.createElement('canvas');page.width=W;page.height=H;
   const x=page.getContext('2d',{alpha:false}),picture=page.captureStream(30),chunks=[];
-  let source=null,rec=null,began=0,over=false,broken=false;
+  let held=null,source=null,rec=null,began=0,over=false,broken=false;
   function frame(){
    if(over)return;
    const w=canvas.clientWidth,h=canvas.clientHeight,at=layout({w,h,close:scale>1.25,both:!!you});
@@ -40,7 +45,9 @@ const Tape=(()=>{
    }
    x.drawImage(canvas,at.x,at.y,at.w,at.h);x.restore();
    if(you?.videoWidth){
-    const v=place(you.videoWidth,you.videoHeight,0,0,W,at.top,Math.max(W/you.videoWidth,at.top/you.videoHeight));
+    // Drift after the face, so small movements don't shake the picture.
+    const f=face?.();if(f)held=held?held.map((v,i)=>v+(f[i]-v)*.04):f;
+    const v=crop(you.videoWidth,you.videoHeight,W,at.top,held||[.5,.5]);
     x.save();x.beginPath();x.rect(0,0,W,at.top);x.clip();
     if(mirror){x.translate(W,0);x.scale(-1,1)}
     x.drawImage(you,v.x,v.y,v.w,v.h);x.restore();
@@ -85,6 +92,6 @@ const Tape=(()=>{
   }
   return {frame,stop,done,seconds:()=>(performance.now()-began)/1000};
  }
- return {able,start,layout,clock,W,H,LIMIT};
+ return {able,start,layout,crop,clock,W,H,LIMIT};
 })();
 if(typeof module!=='undefined')module.exports=Tape;

@@ -24,6 +24,11 @@ const Track=(()=>{
   for(const k of ['turn','nod','tilt'])rest.head[k]=middle(heads.map(h=>h[k]));
   return rest;
  }
+ // Looking at the camera and looking at him on the screen are both meant as eye
+ // contact, but they are 10 to 20 degrees apart on a phone. Take that whole
+ // stretch as contact and follow only what goes beyond it. In radians.
+ const CONTACT=.245;
+ function beyond(a){const t=Math.max(0,Math.abs(a)-CONTACT);return Math.sign(a)*1.5*t*t/(t+.105)}
  // As in a mirror, his left side copies your right.
  function shapes(face,rest,mirror=true){
   const out={},add=(n,v)=>{if(v>0)out[n]=Math.min(1,(out[n]||0)+v)};
@@ -67,15 +72,19 @@ const Track=(()=>{
   // Eyes. Positive is towards his left, and down.
   const across=(raw('eyeLookOutLeft')+raw('eyeLookInRight')-raw('eyeLookOutRight')-raw('eyeLookInLeft'))/2*(mirror?-1:1);
   const seen=1-Math.max(...lids),fall=(raw('eyeLookDownLeft')+raw('eyeLookDownRight')-raw('eyeLookUpLeft')-raw('eyeLookUpRight'))/2;
-  const x=fit(across*.38,-.34,.34)*seen,y=fit(fall*.36,-.24,.24)*seen;
+  const now=angles(face.matrix),turn=k=>Math.atan2(Math.sin(now[k]-rest.head[k]),Math.cos(now[k]-rest.head[k]));
+  // His neck only goes so far. Slow down before the end instead of stopping dead.
+  const soft=(a,top)=>top*Math.tanh(a/top),side=mirror?-1:1,nod=turn('nod'),bow=soft(nod,.55);
+  // Where you look is the head and the eyes together, and a lowered head makes
+  // the eyes read too high. His eyes then make up what his own head doesn't.
+  // The eyeballs take half angles.
+  const height=beyond(fall*.72+nod*.5+nod);
+  const x=fit(across*.38,-.34,.34)*seen,y=fit((height-bow)/2,-.24,.24)*seen;
   for(const s of ['l','r']){
    add('eyes_look_'+(x>0?'left_':'right_')+s,Math.abs(x)/.34);
    add('eyes_look_'+(y>0?'down_':'up_')+s,Math.abs(y)/.24*.9);
   }
-  const now=angles(face.matrix),turn=k=>Math.atan2(Math.sin(now[k]-rest.head[k]),Math.cos(now[k]-rest.head[k]));
-  // His neck only goes so far. Slow down before the end instead of stopping dead.
-  const soft=(a,top)=>top*Math.tanh(a/top),side=mirror?-1:1;
-  return {weights:out,gaze:[x,y],head:{turn:side*soft(turn('turn'),.85),nod:soft(turn('nod'),.55),tilt:side*soft(turn('tilt'),.5)}};
+  return {weights:out,gaze:[x,y],head:{turn:side*soft(turn('turn'),.85),nod:bow,tilt:side*soft(turn('tilt'),.5)}};
  }
  // Smooth when still and quick when moving (the 1€ filter).
  function smoother(calm,quick){
@@ -110,6 +119,7 @@ if(typeof document!=='undefined')(()=>{
  const open=()=>!panel.hidden,busyFilming=()=>!!(tape||counting);
  // After a failure the first button offers another go.
  let failed=false;
+ const aim=$('#aim');let began=0,middle=null;
  const fail=text=>{off();failed=true;tell(text);again.textContent='Try again';again.disabled=false};
  const tell=text=>{if(line.textContent!==text)line.textContent=text};
 
@@ -129,14 +139,18 @@ if(typeof document!=='undefined')(()=>{
  }
  function found({face,time}){
   draw2d(face);
+  if(face)middle=[0,1].map(i=>(face.points[20+i]+face.points[304+i])/2);
   if(!card.hidden)return;
-  if(!face){if(performance.now()-seen>450&&!busyFilming())tell(rest?'I’ve lost you. Come back into view.':'Look at the camera.');return}
+  if(!face){aim.hidden=true;if(!rest)samples=[];if(performance.now()-seen>450&&!busyFilming())tell(rest?'I’ve lost you. Come back into view.':'Look at the camera.');return}
   const now=performance.now(),dt=Math.min(.2,Math.max(.008,(time-last)/1000));last=time;
   if(now-seen>450)steady=Track.steady();
   seen=now;
   if(!rest){
-   samples.push(face);tell('Hold still with a relaxed face…');
-   if(samples.length<14)return;
+   // Leave time to look up from the words before measuring.
+   if(!samples.length)began=now;
+   samples.push(face);aim.hidden=false;tell('Look at the camera with a relaxed face…');
+   if(now-began<1500||samples.length<12)return;
+   aim.hidden=true;
    rest=Track.neutral(samples.slice(-10));samples=[];steady=Track.steady();filming();
   }
   if(!tape&&!counting)tell(note||'He’s copying you.');
@@ -233,7 +247,7 @@ if(typeof document!=='undefined')(()=>{
   // The camera may have gone while counting.
   if(!stream){counting=0;quietMic();filming();return}
   ticked=-1;
-  const now=tape=Tape.start({mic,context:sound,you:withMe.getAttribute('aria-pressed')==='true'?video:null,mirror,onend:()=>{if(tape===now){tape=null;filming()}}});
+  const now=tape=Tape.start({mic,context:sound,you:withMe.getAttribute('aria-pressed')==='true'?video:null,face:()=>middle,mirror,onend:()=>{if(tape===now){tape=null;filming()}}});
   counting=0;
   if(!note)tell('Recording.');filming();label('Finish  0:00');
   const file=await now.done;
@@ -299,7 +313,7 @@ if(typeof document!=='undefined')(()=>{
   if(frameWait)video.cancelVideoFrameCallback?.(frameWait);frameWait=0;
   stream?.getTracks().forEach(t=>{t.onended=null;t.stop()});stream=null;video.srcObject=null;
   lock?.release?.().catch(()=>{});lock=null;goal=null;
-  $('#preview').hidden=true;again.disabled=flip.disabled=true;filming();
+  $('#preview').hidden=aim.hidden=true;middle=null;again.disabled=flip.disabled=true;filming();
  }
  function close(){
   if(!open())return;

@@ -34,6 +34,16 @@ assert(Math.abs(go({},turned(1.4,1)).head.turn)<.86);
 // Nearly level lids are one blink. A real wink stays a wink.
 const blink=go({eyeBlinkLeft:.62,eyeBlinkRight:.52}).weights;
 assert(Math.abs(blink.eyes_closed_l-blink.eyes_closed_r)<.02);
+// Eye contact. Set up while looking at the screen, then looking at the camera
+// (as read from a real phone), he must not look up. The reverse holds as well.
+const eyes=(down,up,nod)=>face({eyeLookDownLeft:down,eyeLookDownRight:down,eyeLookUpLeft:up,eyeLookUpRight:up},turned(nod,0));
+const aimed=(a,b)=>{const o=Track.shapes(b,Track.neutral([a]));return (2*o.gaze[1]+o.head.nod)*180/Math.PI};
+const nodded=k=>k*Math.PI/180,screen=eyes(.5,.02,nodded(-8)),camera=eyes(.08,.11,nodded(-1));
+assert(Math.abs(aimed(screen,camera))<1,'looks up at the camera: '+aimed(screen,camera));
+assert(Math.abs(aimed(camera,screen))<6,'looks away from the screen: '+aimed(camera,screen));
+// He still follows a real look up or down, always the right way and without a jump.
+assert(aimed(camera,eyes(0,.75,0))<-8&&aimed(camera,eyes(.95,0,0))>8);
+let was=null;for(let k=-1;k<=1;k+=.02){const a=aimed(eyes(.3,.3,0),eyes(.3+Math.max(0,k)*.7,.3+Math.max(0,-k)*.7,0));if(was!==null)assert(a>=was-1e-9&&a-was<1.5);was=a}
 // Noise shrinks when he is still, and quick moves arrive within three frames.
 const f=Track.steady();let seed=9,worst=0;const noise=()=>((seed=(seed*16807)%2147483647)/2147483647-.5)*.04;
 for(let i=0;i<120;i++){const v=f('turn',noise(),1/30);if(i>20)worst=Math.max(worst,Math.abs(v))}
