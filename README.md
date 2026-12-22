@@ -74,6 +74,12 @@ Run `node tools/check_body.cjs` after changing the puppet. To rebuild the model,
 python tools/build_body.py gnm_body.npz gnm_head.npz Face-Hair.glb body.bin
 ```
 
+## Mind the wall
+
+Choose **Play**, or open [the game](./#play). Walls slide towards the lanky figure with a pose cut out of each one. Drag his hands, feet, head and hips to match before it arrives. He holds the pose you leave him in, and the rings turn green when a limb is in place. Once everything fits, let go and the wall speeds up for a time bonus. A miss sends him through the wall and costs one of three lives. Three walls in a row raise the multiplier, and five in a row win back a lost life.
+
+[wall.js](./wall.js) holds the poses, rules and drawing. Each hole is traced from the same puppet the player moves, so every pose is reachable. The best score stays in this browser. Run `node tools/check_wall.cjs` after changing a pose or the puppet. It plays every pose and its mirror image, then 40 walls in a row.
+
 ## GNM Head fit
 
 The same video was fitted with Google's [GNM Head](https://github.com/google/gnm) parametric model (Apache-2.0). GNM Prediction found dense landmarks on each frame and estimated an initial head. Its optimizer then solved one shared identity plus a per-frame expression and pose across the clip. The fit covers the face, eyes, teeth, tongue and neck. The skin is textured by projecting 18 clean frames of the video back onto the fitted mesh: front views plus both sides, leaving out frames where a hand covers the face or the mouth is wide open. Each texel takes its colour mostly from the frame that saw it most directly, and only where it was visible. About 64% of the skin was seen. The rest, mainly the back of the head and under the jaw, is filled by spreading the nearest seen colours across the mesh surface. The original GNM texture includes painted hair, eyebrows and a moustache. Photo mode adds a separate 3D hairstyle over the scalp. In Photo mode the viewer shades the iris, sclera and mouth interior procedurally. The gaze sliders rotate the eye joints alongside the eyelid shapes. The colour and reflections are artistic approximations.

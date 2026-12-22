@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9e9e5">
 <title>Face — Portrait 01</title>
 <meta name="description" content="An interactive 3D self-portrait. Sculpt expressions, replay the GNM performance and download both models.">
-<link rel="stylesheet" href="studio.css?v=body1">
+<link rel="stylesheet" href="studio.css?v=play1">
 </head>
 <body data-model="gnm">
 <header>
@@ -15,6 +15,7 @@
     <button data-model="scan" aria-pressed="false" title="Original textured portrait">Scan</button>
     <button data-model="gnm" aria-pressed="true" title="Animated GNM Head">GNM<span> Head</span></button>
     <button data-model="body" aria-pressed="false" title="Lanky full figure. Grab him or tilt your phone">Body</button>
+    <button data-model="play" aria-pressed="false" title="Mind the wall, a game of squeezing him through gaps">Play</button>
   </div>
   <div class="exports">
     <button id="light" aria-label="Lighting and Render HD" aria-expanded="false" aria-controls="lighting" title="Lighting and Render HD"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.5 1.5m11.2 11.2 1.5 1.5M4.9 19.1l1.5-1.5M17.6 6.4l1.5-1.5"/></svg><span>Studio</span></button>
@@ -45,6 +46,21 @@
   <canvas id="marks" hidden aria-label="Facial motion guide"></canvas>
   <button id="mind" class="gnm" title="Think of someone and I’ll guess who"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3q0 9 8 10-8 0-8 9 0-9-8-9 8-1 8-10ZM19 2v6m-3-3h6"/></svg>Read my mind</button>
   <button id="tilt" class="body" hidden title="Let him feel your phone move"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="2" transform="rotate(14 12 12)"/><path d="M4 8q-2 4 0 8M20 8q2 4 0 8"/></svg>Tilt to move him</button>
+  <div id="rings" class="play" aria-hidden="true"><i data-part="handL"></i><i data-part="handR"></i><i data-part="crown"></i><i data-part="footL"></i><i data-part="footR"></i><i data-part="hips"></i></div>
+  <div id="hud" class="play">
+    <div id="lives" role="img" aria-label="3 lives left"><svg viewBox="0 0 24 24"><path d="M12 20S3 14.5 3 8.5A4.7 4.7 0 0 1 12 6.5 4.7 4.7 0 0 1 21 8.5C21 14.5 12 20 12 20Z"/></svg><svg viewBox="0 0 24 24"><path d="M12 20S3 14.5 3 8.5A4.7 4.7 0 0 1 12 6.5 4.7 4.7 0 0 1 21 8.5C21 14.5 12 20 12 20Z"/></svg><svg viewBox="0 0 24 24"><path d="M12 20S3 14.5 3 8.5A4.7 4.7 0 0 1 12 6.5 4.7 4.7 0 0 1 21 8.5C21 14.5 12 20 12 20Z"/></svg></div>
+    <b id="score">0</b><span id="times">×1</span>
+    <span id="pose"></span>
+  </div>
+  <p id="pop" class="play" role="status"></p>
+  <button id="wallSound" class="play icon" aria-label="Sound" title="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9Z"/><path class="on" d="M16 9q3 3 0 6m3-9q5.5 6 0 12"/><path class="off" d="m17 9 5 6m0-6-5 6"/></svg></button>
+  <section id="wallCard" class="play" aria-labelledby="cardTitle" hidden>
+    <img id="cardPhoto" alt="Him, halfway through a wall" hidden>
+    <h2 id="cardTitle">Mind the wall</h2>
+    <b id="cardScore" hidden></b>
+    <p id="cardText"></p>
+    <div><button id="wallStart">Play</button><button id="wallShare" hidden>Share</button></div>
+  </section>
   <div id="info" role="status"><span>Loading portrait…</span><button hidden id="retry">Retry</button></div>
   <section id="noGL" hidden>
     <video controls playsinline loop preload="none" aria-label="Four-second split performance demo"></video>
@@ -206,8 +222,9 @@
 <script src="hair.js?v=collar1"></script>
 <script src="occlusion.js?v=body1"></script>
 <script src="strands.js?v=1"></script>
-<script src="body.js?v=1"></script>
-<script src="view.js?v=body1"></script>
+<script src="body.js?v=play1"></script>
+<script src="wall.js?v=1"></script>
+<script src="view.js?v=play1"></script>
 <script src="lighting.js?v=3"></script>
 <script src="clips.js?v=pose1"></script>
 <script src="speech.js?v=pose1"></script>

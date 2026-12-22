@@ -78,20 +78,21 @@ function createPuppet(names,rest){
  for(const s of ['L','R']){prop('hip'+s,'foot'+s,.34);prop('shoulder'+s,'hand'+s,.3);prop('elbow'+s,'tip'+s,.62);prop('hips','knee'+s,.55)}
  const feet=['L','R'].map(s=>({s,ankle:p['foot'+s],hip:p['hip'+s],knee:p['knee'+s],planted:true,step:null,flat:1,
   length:gap(p['hip'+s].bind,p['knee'+s].bind)+gap(p['knee'+s].bind,p['foot'+s].bind)}));
- const S={points:p,feet,support:1,stand:[0,0],g:[0,-1,0],held:new Map(),walls:{x:2,top:3.4},time:0,shock:0,landed:0,alive:true};
+ const S={points:p,feet,support:1,stand:[0,0],g:[0,-1,0],held:new Map(),walls:{x:2,top:3.4},time:0,shock:0,landed:0,brace:false};
  const floorOf=q=>q.name.startsWith('foot')?p.footL.bind[1]:q.name==='crown'?.1:.065;
  function plant(f){f.planted=true;f.step=null;f.ankle.x[1]=f.ankle.was[1]=f.ankle.bind[1]}
  function tick(dt){
   S.time+=dt;
   const t=S.time,busy=[...S.held.values()].map(h=>h.point);
-  const grounded=feet.filter(f=>f.planted||f.step).length;
+  // Braced, he stays on his feet however he is posed.
+  const grounded=S.brace?2:feet.filter(f=>f.planted||f.step).length;
   const lifted=busy.length&&!grounded;
   S.support=clamp(S.support+(grounded?1.5:-9)*dt,0,1);
   const up=S.support*S.support;
   // Follow a pull with small steps, then wander back to the middle.
   const hips=p.hips.x,dx=hips[0]-S.stand[0],dz=hips[2]-p.hips.home[2]-S.stand[1],d=Math.hypot(dx,dz);
-  if(busy.length&&d>.30||!grounded){const k=grounded?Math.min(1,(d-.30)/d,1.5*dt/d):1;S.stand[0]+=dx*k;S.stand[1]+=dz*k}
-  else if(!busy.length&&S.support>.9){const l=Math.hypot(...S.stand);if(l>.001){const k=Math.min(1,.55*dt/l);S.stand[0]-=S.stand[0]*k;S.stand[1]-=S.stand[1]*k}}
+  if(!S.brace&&busy.length&&d>.30||!grounded){const k=grounded?Math.min(1,(d-.30)/d,1.5*dt/d):1;S.stand[0]+=dx*k;S.stand[1]+=dz*k}
+  else if((!busy.length||S.brace)&&S.support>.9){const l=Math.hypot(...S.stand);if(l>.001){const k=Math.min(1,.55*dt/l);S.stand[0]-=S.stand[0]*k;S.stand[1]-=S.stand[1]*k}}
   for(const f of feet){
    if(busy.includes(f.ankle)){f.planted=false;f.step=null;continue}
    const goal=[f.ankle.bind[0]+S.stand[0],f.ankle.bind[1],f.ankle.bind[2]+S.stand[1]],a=f.ankle.x;
@@ -105,32 +106,33 @@ function createPuppet(names,rest){
     if(gap(f.hip.x,f.ankle.x)/f.length>1.12&&S.support<.6)f.step=null;
    }else if(f.planted){
     const rising=(f.hip.x[1]-f.hip.was[1])/dt;
-    if(reach>1.09||reach>1.0&&rising>2.4)f.planted=false;
+    if(!S.brace&&(reach>1.09||reach>1.0&&rising>2.4))f.planted=false;
     else if(!other.step&&Math.hypot(a[0]-goal[0],a[2]-goal[2])>(busy.length?.16:.07))f.step={t:0,from:a.slice()};
    }else if(a[1]<=f.ankle.bind[1]+.004&&reach<1.02&&!lifted){
     if(!other.planted&&S.support<.1){S.landed=t;S.shock=Math.max(S.shock,.7)}
     plant(f);
-   }else if(!busy.length&&other.planted&&a[1]<.7)f.step={t:0,from:a.slice()};
+   }else if(S.brace||!busy.length&&other.planted&&a[1]<.7)f.step={t:0,from:a.slice()};
   }
   const G=9.8,g=S.g;
   for(const k of order){
    const q=p[k],f=k.startsWith('foot')&&feet[k==='footL'?0:1];
    if(f&&(f.planted||f.step))continue;
-   const hold=q.pull?up:0;
+   const posed=S.brace&&k.startsWith('knee'),hold=q.pull?up:0;
    // While he stands, his shoulders also carry the weight of the arms.
    const acc=[G*g[0],G*(g[1]+hold*(k.startsWith('shoulder')?4.4:1)),G*g[2]*.7];
-   if(q.pull){
+   if(q.pull&&!posed){
     const breath=.006*Math.sin(t*1.7),wide=q.pull<20?1:.4;
     const sway=.030*Math.sin(t*.61)*wide+.012*Math.sin(t*1.37+1)*wide;
     const at=[q.home[0]+S.stand[0]+sway,q.home[1]+(wide===1?breath:0)-.012,q.home[2]+S.stand[1]];
     for(let i=0;i<3;i++)acc[i]+=(at[i]-q.x[i])*q.pull*up*(i===1?4:1);
    }else if(k.startsWith('hand'))acc[2]+=.7*up;
    if(k.startsWith('elbow'))acc[2]-=.7*up;
-   if(k.startsWith('knee'))acc[2]+=1.2*up;
-   const keep=Math.exp(-dt*(q.pull?1.9:1.35)),v=[0,0,0];
+   if(k.startsWith('knee')&&!posed)acc[2]+=1.2*up;
+   const keep=Math.exp(-dt*(S.brace?6:q.pull?1.9:1.35)),v=[0,0,0];
    for(let i=0;i<3;i++)v[i]=clamp((q.x[i]-q.was[i])*keep,-14*dt,14*dt);
    q.was=q.x;q.x=add(add(q.x,v),acc,dt*dt);
   }
+  if(S.brace)for(const f of feet){bend('shoulder','elbow','hand',f.s,.8,-1,busy);bend('hip','knee','foot',f.s,.7,1,busy)}
   for(let n=0;n<9;n++){
    for(const {point,goal} of S.held.values())point.x=mix(point.x,goal,.5);
    for(const r of rods){
@@ -167,6 +169,23 @@ function createPuppet(names,rest){
   }
   S.shock=Math.max(0,S.shock-dt*.9);
   for(const f of feet)f.flat+=((f.planted?1:f.step?.75:0)-f.flat)*(1-Math.exp(-dt*14));
+ }
+ // While he is being posed, elbows and knees always settle the same way, so
+ // the shape depends on where his hands and feet are and not on how they got there.
+ function bend(a,m,b,s,out,down,busy){
+  const A=p[a+s],M=p[m+s],B=p[b+s];
+  if(busy.includes(M)||m==='elbow'&&!busy.includes(B))return;
+  const u=gap(A.bind,M.bind),v=gap(M.bind,B.bind),d=sub(B.x,A.x),l=clamp(Math.hypot(d[0],d[1]),.05,u+v-1e-4);
+  const n=[d[0]/l,d[1]/l],k=(u*u-v*v+l*l)/(2*l),h=Math.sqrt(Math.max(0,u*u-k*k)),side=(s==='L'?1:-1)*out;
+  const q=Math.sign(-n[1]*side+n[0]*down)||1,t=clamp((h-.24)/.32,0,1),wide=h*t*t*(3-2*t);
+  // A slight bend goes in depth, where it does not change his outline.
+  const goal=[A.x[0]+n[0]*k-n[1]*q*wide,A.x[1]+n[1]*k+n[0]*q*wide,A.x[2]+d[2]*k/l+Math.sqrt(h*h-wide*wide)*(m==='knee'?1:-1)];
+  const move=sub(goal,M.x).map(x=>x*.18);
+  M.x=add(M.x,move);M.was=add(M.was,move);
+  if(m!=='elbow')return;
+  // Hands carry on in line with the forearm.
+  const T=p['tip'+s],flick=sub(add(B.x,vec.unit(sub(B.x,M.x)),gap(B.bind,T.bind)),T.x).map(x=>x*.10);
+  T.x=add(T.x,flick);T.was=add(T.was,flick);
  }
  function weight(q){
   for(const h of S.held.values())if(h.point===q)return .04;
@@ -351,7 +370,7 @@ async function createBody(rig,gnm){
  const sense={on:false,down:[0,-1,0],base:null,last:0};
  function motion(e){
   const a=e.accelerationIncludingGravity;
-  if(!a||a.x===null||current.body!==self)return;
+  if(!a||a.x===null||self.scene||!mine())return;
   // iPhones and iPads report the opposite sign to everything else.
   const sign=apple?1:-1;
   const turn=(screen.orientation?.angle??window.orientation??0)*Math.PI/180,c=Math.cos(turn),s=Math.sin(turn);
@@ -398,6 +417,8 @@ async function createBody(rig,gnm){
   return vec.add(unturned([(x-camera.w/2)/k,(camera.h/2-y)/k-camera.shift,BODY_VIEW.distance-depth]),camera.centre);
  }
  const local=e=>{const b=canvas.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]};
+ // Posing is easier with fewer places to hold.
+ const HANDLES={tipL:'handL',tipR:'handR',head:'crown',neck:'crown',mid:'hips',hipL:'hips',hipR:'hips',shoulderL:'elbowL',shoulderR:'elbowR'};
  function grab(e){
   const [x,y]=local(e);let best=null;
   for(const [a,b,r] of TOUCH){
@@ -405,7 +426,11 @@ async function createBody(rig,gnm){
    const wide=Math.max(r*(u.k+(v.k-u.k)*k),e.pointerType==='mouse'?9:22),d=Math.hypot(x-u.x-dx*k,y-u.y-dy*k)/wide;
    if(d<1&&(!best||d<best.d))best={d,name:k<.5?a:b,part:a};
   }
-  if(!best||[...puppet.held.values()].some(h=>h.point===P[best.name]))return false;
+  if(!best)return false;
+  if(self.scene)best.name=HANDLES[best.name]||best.name;
+  const taken=[...puppet.held].find(([,h])=>h.point===P[best.name]);
+  if(taken&&!taken[1].pinned)return false;
+  if(taken)puppet.held.delete(taken[0]);
   const point=P[best.name],at=project(point.x);
   puppet.held.set(e.pointerId,{point,part:best.part,depth:at.depth,dx:at.x-x,dy:at.y-y,x,y,far:0,time:performance.now(),goal:point.x.slice()});
   mood=null;wake();
@@ -425,6 +450,8 @@ async function createBody(rig,gnm){
   const h=puppet.held.get(e.pointerId);
   if(!h)return false;
   puppet.held.delete(e.pointerId);
+  // In the game he stays as you leave him.
+  if(self.scene){puppet.held.set('pin '+h.point.name,{point:h.point,goal:h.point.x.slice(),pinned:true});wake();return true}
   if(e.type==='pointerup'&&h.far<9&&performance.now()-h.time<260)poke(h);
   else if(e.type==='pointerup'&&!puppet.held.size)feel('giggle',.8);
   wake();
@@ -440,20 +467,22 @@ async function createBody(rig,gnm){
  function feel(name,seconds){mood=name;moodUntil=when+seconds}
 
  // --- Every frame ---------------------------------------------------------
- function wake(){if(!frame&&current.body===self)run()}
+ const mine=()=>current.body===self||!!current.body&&current.body.inner===self;
+ function wake(){if(!frame&&mine())run()}
  function step(ms){
   const dt=Math.min(ms,100)/1000;when+=dt;
   const g=sense.down.slice();
-  if(!sense.on&&dt>.004){const [x,y]=shaken(dt);g[0]+=x;g[1]+=y}
+  if(self.scene){g[0]=g[2]=0;g[1]=-1}
+  else if(!sense.on&&dt>.004){const [x,y]=shaken(dt);g[0]+=x;g[1]+=y}
   puppet.g=unturned(g);
-  puppet.walls.x=Math.max(.42,camera.w*BODY_VIEW.distance/(camera.z||1)/Math.min(1,camera.framing)-.10);
+  puppet.walls.x=self.scene?self.scene.halfWidth:Math.max(.42,camera.w*BODY_VIEW.distance/(camera.z||1)/Math.min(1,camera.framing)-.10);
   const before=P.head.x.slice();
   puppet.step(dt);
   const v=vec.sub(P.head.x,before).map(d=>d/Math.max(dt,.004)),accel=vec.sub(v,headV);headV=v;
   dizzy=Math.max(0,dizzy-dt*.34);
 
   // Look at whatever is touching him, otherwise at the viewer.
-  const hold=[...puppet.held.values()][0];
+  const hold=[...puppet.held.values()].find(h=>!h.pinned);
   let tx=0,ty=0;
   const face3=unturned([0,0,1]);
   let to=vec.add([0,0,0],face3,4);
@@ -483,7 +512,7 @@ async function createBody(rig,gnm){
   // Expression.
   if(mood&&when>moodUntil)mood=null;
   const falling=puppet.support<.35;
-  const name=mood||(falling||puppet.shock>.35?'whoa':dizzy>.42?'dizzy':puppet.g[1]>.35?'over':hold?'held':'calm'),want=FACES[name];
+  const name=self.scene?.mood||mood||(falling||puppet.shock>.35?'whoa':dizzy>.42?'dizzy':puppet.g[1]>.35?'over':hold?'held':'calm'),want=FACES[name];
   if(when>nextBlink){blink=when;nextBlink=when+2+3.2*Math.random()}
   const shut=Math.max(0,1-Math.abs(when-blink-.07)/.08);
   let changed=false;
@@ -516,6 +545,7 @@ async function createBody(rig,gnm){
   const cam=exportSize?{...camera}:camera;
   Object.assign(cam,{centre:[0,middle+(info.height-.33-middle)*ease,0],framing:scale,shift:offset*4,w,h,
    z:Math.min(h*2*BODY_VIEW.distance/(info.height*1.12),w*BODY_VIEW.distance/.60)});
+  self.scene?.frame(cam);
   const turn=spinTo.times(spinTo.times(spinTo.about([0,1,0],look.y),spinTo.about([1,0,0],look.x)),spinTo.about([0,0,1],look.z));
   gl.useProgram(shader.p);fallback();
   upload(skeleton.update(puppet,turn,curl));
@@ -561,6 +591,7 @@ async function createBody(rig,gnm){
    if(mode===2)drawEdges(part);
    else gl.drawElements(gl.TRIANGLES,part.idx.count,part.idx.componentType,0);
   }
+  if(self.scene){self.scene.solid(cam);gl.useProgram(shader.p);fallback()}
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   gl.depthMask(false);
   if(shadowed&&pitch>-.12){show(floor,-6,-1);gl.uniform4f(loc('soles'),P.footL.x[0],P.footL.x[2],P.footR.x[0],P.footR.x[2]);
@@ -581,7 +612,7 @@ async function createBody(rig,gnm){
   $('#shadow').style.opacity=0;
  }
  const self={
-  step,paint,grab,drag,drop,puppet,
+  step,paint,grab,drag,drop,project,puppet,scene:null,names:info.joints,rest:info.rest,
   get awake(){return !reduced.matches&&!document.hidden||puppet.held.size>0||puppet.speed()>.05&&when<self.restUntil},
   restUntil:0,
   enter(){

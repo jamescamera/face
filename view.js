@@ -1,6 +1,6 @@
 'use strict';
 const $=s=>document.querySelector(s),canvas=$('canvas'),gl=canvas.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true});
-const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]}};
+const models={scan:{file:'portrait.glb',parts:[],rigs:[]},gnm:{file:'gnm.glb',parts:[],rigs:[]},body:{file:'body.bin',parts:[],rigs:[]},play:{file:'body.bin',parts:[],rigs:[]}};
 let current=models.gnm,parts=current.parts;
 let yaw=0,pitch=0,scale=1,mode=0,spinning=false,performing=false,clock=0,program,offset=0;
 // Camera-space lighting. The worker uses the same direction as the shader.
@@ -1196,7 +1196,7 @@ async function show(name){
   return;
  }
  if(!m.ready){
-  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body'}[name]+'…',false);
+  showError('Loading '+{gnm:'GNM Head',scan:'scan',body:'body',play:'game'}[name]+'…',false);
   try{
    await loadModel(m);
   }catch(e){
@@ -1226,12 +1226,17 @@ async function show(name){
  document.body.classList.add('ready');
  draw();if(m.body)run();window.dispatchEvent(new Event('portraitready'));
 }
-function selectedModel(){return {'#scan':'scan','#body':'body'}[location.hash]||'gnm'}
+function selectedModel(){return {'#scan':'scan','#body':'body','#play':'play'}[location.hash]||'gnm'}
 // The full figure borrows the portrait's head, so that has to load first.
 async function loadModel(m){
  if(m.ready)return;
  // Rapid model switches share one fetch and cannot replace a later selection.
  m.pending??=(async()=>{
+  if(m===models.play){
+   await loadModel(models.body);
+   m.body=createWallGame(models.body.body);m.ready=true;
+   return;
+  }
   if(m===models.body){
    await loadModel(models.gnm);
    m.body=await createBody(models.gnm.rigs[0],models.gnm);m.ready=true;
@@ -1253,7 +1258,10 @@ $('#retry').onclick=()=>show(selectedModel());
 window.addEventListener('hashchange',()=>show(selectedModel()));
 new ResizeObserver(()=>{if(!document.body.classList.contains('encoding'))draw()}).observe(canvas);
 canvas.addEventListener('webglcontextlost',e=>{
- e.preventDefault();window.closeVoice?.();window.closeGame?.();selection++;spin(false);perform(false);
+ e.preventDefault();window.closeVoice?.();window.closeGame?.();selection++;
+ // Nothing made in the old context may be drawn in the new one.
+ current.body?.leave();current={parts:[],rigs:[]};parts=current.parts;
+ spin(false);perform(false);
  showError('Restoring 3D view…',false);
 });
 canvas.addEventListener('webglcontextrestored',()=>{
@@ -1352,6 +1360,7 @@ canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
 canvas.ondblclick=reset;
 canvas.onwheel=e=>{e.preventDefault();hideHint();easeZoom(Math.exp(-e.deltaY*.0012))};
 canvas.onkeydown=e=>{
+ if(current===models.play)return;
  if(e.key===' '&&!($('#voice').hidden&&$('#game').hidden)){e.preventDefault();return}
  const action={ArrowRight:()=>yaw+=.14,ArrowLeft:()=>yaw-=.14,ArrowUp:()=>tilt(-.1),ArrowDown:()=>tilt(.1),'+':()=>zoom(1.1),'=':()=>zoom(1.1),'-':()=>zoom(.91),Home:reset,' ':()=>spin(!spinning)}[e.key];
  if(typeof action==='function'){e.preventDefault();hideHint();if(action!==reset)glide=home=null;action();repaint()}
