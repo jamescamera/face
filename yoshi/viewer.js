@@ -2,7 +2,7 @@
 const $=q=>document.querySelector(q);
 const canvas=$('canvas'),statusBox=$('#status');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const home={yaw:.185,pitch:.072,roll:-.045,zoom:1};
+const home={yaw:-.235,pitch:.098,roll:.087,zoom:1};
 const state={...home,mode:0,light:0};
 const hands=new Map();
 let flat=false,parts,coat,draw,frame,dirty=true,spin=false,fizz=false,blinkAt=0,nextBlink=0;
@@ -84,7 +84,7 @@ $('#photo').onclick=()=>{
   const btn=$('#photo');btn.disabled=true;
   try{
     canvas.width=canvas.height=2048;
-    draw({...frame,zoom:frame.zoom*.735});
+    draw({...frame,zoom:frame.zoom*.74});
     canvas.toBlob(blob=>{if(blob)save(blob,'Yoshi.png');btn.disabled=false},'image/png');
   }finally{size()}
 };
@@ -122,7 +122,7 @@ function update(now){
 async function turntable(){
   flat=true;
   const ctx=canvas.getContext('2d'),atlas=new Image();
-  atlas.src='turn.webp';await atlas.decode();
+  atlas.src='turn.webp?v=3';await atlas.decode();
   $('#surfaces').hidden=true;$('#bubbles').hidden=true;
   const note=document.createElement('span');
   note.className='fallback';note.textContent='16 views · Drag to turn';
@@ -138,7 +138,7 @@ async function turntable(){
   };
 }
 async function start(){
-  const response=await fetch('coat.jpg');
+  const response=await fetch('coat.jpg?v=3');
   if(!response.ok)throw Error('The coat texture could not load. Please reload.');
   let blob=await response.blob();coat=new Uint8Array(await blob.arrayBuffer());
   let img=new Image();img.src=URL.createObjectURL(blob);await img.decode();

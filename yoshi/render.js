@@ -29,7 +29,7 @@ function renderer(canvas,parts,texture){
       float ear=smoothstep(.57,1.0,p.y)*smoothstep(.42,.71,p.x);
       p.x+=ear*twitch*.11;p.y-=ear*twitch*.062;
       P=rotate(p);N=rotate(normal);C=color;uv=st;
-      gl_Position=vec4((P.xy-vec2(0.,.065))*scale,-P.z*.235,1.-P.z*.092);
+      gl_Position=vec4((P.xy-vec2(0.,.11))*scale,-P.z*.235,1.-P.z*.092);
     }
   `);
   shader(gl.FRAGMENT_SHADER,`
@@ -47,35 +47,40 @@ function renderer(canvas,parts,texture){
       vec3 c=C;
       if(kind==1||kind==5)c*=texture(coat,uv).rgb;
       if(kind==2){
-        float lid=sqrt(max(0.,1.0-uv.x*uv.x))/(1.+.18*uv.x*uv.x);
-        float center=-.20*blink*lid-.044*lid;
-        float t=abs(uv.y-center)-lid*(.962-.934*blink);
+        // Tear duct, amber iris with a pale collar and a rounded vertical pupil.
+        float lid=sqrt(max(0.,1.0-uv.x*uv.x))/(1.+.19*uv.x*uv.x);
+        float center=-.20*blink*lid-.055*lid;
+        float t=abs(uv.y-center)-lid*(.93-.907*blink);
         if(t>.032)discard;
-        vec2 q=vec2(uv.x*sign(eyeSide),uv.y);
-        vec2 p=q-gaze;
-        float r=length(vec2(p.x,p.y*.86));
+        vec2 q=vec2(uv.x*eyeSide,uv.y);
+        vec2 p=q-gaze-vec2(.064*eyeSide,.031);
+        float r=length(vec2(p.x,p.y*.865));
         float a=atan(p.y,p.x);
-        float fleck=.043*sin(83.*a+sin(21.*r+9.*a))+.034*cos(139.*a+6.*r)+.031*sin(231.*a+15.*r);
-        vec3 amber=mix(vec3(.52,.52,.29),vec3(.752,.532,.272),smoothstep(.31,.77,r));
-        amber+=fleck+.045*sin(33.*r+fleck*6.);
-        c=mix(vec3(.025,.038,.058),amber,smoothstep(.97,1.025,length(p/vec2(.434,.668))));
-        c*=1.-.56*smoothstep(-.30,.76,uv.y+blink*.88);
-        c=mix(c,vec3(.124,.057,.047),smoothstep(.77,1.,length(uv)));
-        float bw=smoothstep(-.083,.0,t);
-        c=mix(c,vec3(.15,.077,.075),bw);
-        vec2 spec=(q-vec2(-.29+.54*light,.323))*.55+(.24*n.xy);
-        float refl=1.-smoothstep(.044,.062,max(abs(spec.x),abs(spec.y)*.71));
-        c+=(1.-bw)*(vec3(.61,.81,1.)*(.105*smoothstep(.08,.38,n.y)+.08*rim+.17*exp(-19.*dot(spec,spec)))+
-          .88*refl*smoothstep(.004,.016,abs(spec.x+.022))+.18*pow(shine,440.));
+        float fibers=.042*sin(83.*a+sin(21.*r+9.*a))+.036*cos(139.*a+6.*r)+.021*sin(231.*a+15.*r);
+        vec3 amber=mix(vec3(.501,.515,.295),vec3(.713,.53,.307),smoothstep(.386,.827,r));
+        amber+=fibers*(.64+.24*cos(a*11.))+.024*sin(33.*r+fibers*6.);
+        float pupil=length(vec2(p.x*(1.+p.y*p.y*.65)/mix(.374,.519,light),p.y/.631));
+        c=mix(vec3(.039,.052,.059),amber,smoothstep(.954,1.04,pupil));
+        c=mix(c,vec3(.179,.094,.084),smoothstep(.718,.941,r));
+        c=mix(c,vec3(.528,.435,.409),smoothstep(.841,1.051,r)*smoothstep(.35,.91,-uv.x));
+        c*=1.-.661*smoothstep(-.268,.816,uv.y+blink*.88);
+        float bw=smoothstep(-.092,.0,t);
+        c=mix(c,vec3(.154,.102,.099),bw);
+        // Wide upper window reflection with a soft blue roll-off.
+        vec2 spec=(q-vec2(-.183+.389*light,.396))*.572+.19*n.xy;
+        spec.y+=spec.x*spec.x*.91;
+        float window=1.-smoothstep(.075,.134,max(abs(spec.x)*.758,abs(spec.y)*1.59));
+        vec3 sky=vec3(.68,.846,1.)*(.113*smoothstep(-.22,.65,uv.y)+.11*rim+.118*exp(-16.*dot(spec,spec)));
+        c+=(1.-bw)*(sky+vec3(.77,.902,1.)*.565*window*(.97+.1*sin(120.*spec.x))+.175*pow(shine,320.));
       }
       if(mode==1)c=vec3(.82,.77,.695);
-      float diffuse=.738+.254*key+.083*n.y+.126*max(0.,n.x);
+      float diffuse=.754+.302*key+.09*n.y+.067*max(0.,n.x);
       if(kind==2&&mode==0)diffuse=1.;
       if(kind==4)diffuse=.94;
-      if((kind==1||kind==5)&&c.r>.59) diffuse=mix(diffuse,.943,smoothstep(.59,.84,c.r)*.72);
+      if((kind==1||kind==5)&&c.r>.59) diffuse=mix(diffuse,.926,smoothstep(.59,.84,c.r)*.53);
       vec3 col=c*diffuse;
-      if(kind==1||kind==5||mode==1)col+=vec3(.96,.945,1.)*(.185*pow(rim,2.4)+.036*pow(shine,12.));
-      if(kind==3)col+=.096*pow(shine,26.);
+      if(kind==1||kind==5||mode==1)col+=vec3(.96,.945,1.)*(.263*pow(rim,3.5)+.058*pow(shine,11.));
+      if(kind==3)col+=.064*pow(shine,31.);
       if(mode==2)col=mix(vec3(.948,.929,.889),vec3(.178,.185,.187),light)*(.92+.085*key);
       if(mode==3)col=mix(vec3(.235,.24,.232),vec3(.933,.866,.683),light);
       frag=vec4(col,1.);
@@ -110,7 +115,7 @@ function renderer(canvas,parts,texture){
   return ({yaw=0,pitch=0,roll=0,zoom=1,blink=0,mode=0,light=0,gaze=[0,0],twitch=0}={})=>{
     const {width:w,height:h}=canvas;
     gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    const size=min(w*.751,h*.766)*zoom;
+    const size=min(w*.716,h*.747)*zoom;
     gl.uniform2f(loc.scale,size/w,size/h);
     gl.uniform3f(loc.angle,yaw,pitch,roll);
     gl.uniform2fv(loc.gaze,gaze);gl.uniform1f(loc.blink,blink);
