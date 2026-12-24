@@ -1,0 +1,31 @@
+/* A normal link keeps the sculptor and the portrait viewer independent. */
+#models a {height:35px;padding:0 18px;border-radius:20px;gap:3px}
+#models a:hover {background:#fff8}
+#models [aria-current=page] {background:var(--ink);color:white;box-shadow:0 2px 4px #20251820}
+#models [aria-current=page]:hover {background:var(--ink)}
+@media(max-width:1210px){#models :is(button,a) {padding-inline:10px}}
+@media(max-width:1000px){#models :is(button,a) {padding-inline:7px} #models span{display:none}}
+@media(max-width:855px){#models :is(button,a){height:32px;padding-inline:5px}}
+@media(max-width:767px){
+  header h1 {position:absolute;clip-path:inset(50%);pointer-events:none}
+  header {grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  #models {grid-column:1;width:100%;max-width:480px;justify-self:start;padding:3px}
+  #models :is(button,a){flex:1 1 auto;padding-inline:0;font-size:clamp(10px,2.77vw,12px)}
+  header .exports {grid-column:2;gap:3px}
+  header .exports>*,header #light,header #download {width:36px;height:36px;padding:0}
+  #download span,#light span {display:none}
+}
+@media(max-width:407px){
+  header {margin-inline:-8px;gap:3px}
+  #models {padding:2px}
+  #models :is(button,a){letter-spacing:-.04em;font-size:clamp(9px,2.61vw,10.5px)}
+  header .exports>*,header #light,header #download{width:31px;height:34px}
+}
+@media(max-width:345px){
+  #models {overflow-x:auto;scrollbar-width:none}
+  #models :is(button,a){padding-inline:3px}
+}
+@media(min-width:768px) and (max-width:980px){
+  header #download {width:44px;padding:0}
+  header #download span{display:none}
+}

@@ -4,6 +4,12 @@ An interactive head-and-shoulders portrait reconstructed from a short phone vide
 
 [Download the model](./portrait.glb)
 
+## Portrait 02 · [Yoshi Babaganoush](./yoshi/)
+
+The Yoshi tab opens a separate WebGL 2 viewer. Drag to turn, pinch or scroll to zoom, tap to blink, or try Bubbles. Use the arrow keys to turn, plus and minus to zoom, Space to spin and Home to reset. The camera saves a transparent 2048 × 2048 PNG. The download arrow builds a neutral textured GLB locally (about 24 MB). Blinks, bubble tracking, eye reflections and the ear twitch are viewer effects.
+
+The head is a photo-guided sculpture. Its shape, physical scale, underside and unseen surfaces are estimates. The coat atlas uses samples of Yoshi’s fur. The original photographs are not included. The sculpt and strand placement are generated deterministically by [sculpt.js](./yoshi/sculpt.js). Serve the repository root and visit `/yoshi/` to run it locally.
+
 ## View
 
 The viewer opens the animated **GNM Head**. Use [#scan](./#scan) for the original sculpt or [#gnm](./#gnm) to return to the fitted model.
