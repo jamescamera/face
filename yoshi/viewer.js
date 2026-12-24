@@ -5,7 +5,7 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const home={yaw:.185,pitch:.072,roll:-.045,zoom:1};
 const state={...home,mode:0,light:0};
 const hands=new Map();
-let parts,coat,draw,frame,dirty=true,spin=false,fizz=false,blinkAt=0,nextBlink=0;
+let flat=false,parts,coat,draw,frame,dirty=true,spin=false,fizz=false,blinkAt=0,nextBlink=0;
 function save(blob,name){
   const link=document.createElement('a');
   link.href=URL.createObjectURL(blob);link.download=name;
@@ -56,7 +56,7 @@ canvas.onpointermove=e=>{
 canvas.onlostpointercapture=canvas.onpointercancel=e=>hands.delete(e.pointerId);
 canvas.onpointerup=e=>{
   let p=hands.get(e.pointerId);
-  if(p&&!p.moved){blinkAt=performance.now();nextBlink=blinkAt+5100}
+  if(!flat&&p&&!p.moved){blinkAt=performance.now();nextBlink=blinkAt+5100}
   hands.delete(e.pointerId);
 };
 canvas.ondblclick=reset;
@@ -65,7 +65,7 @@ canvas.onkeydown=e=>{
   let action={ArrowLeft:()=>turn(-.15,0),ArrowRight:()=>turn(.15,0),ArrowUp:()=>turn(0,-.12),
     ArrowDown:()=>turn(0,.12),Home:reset,'+':()=>zoom(1.1),'=':()=>zoom(1.1),'-':()=>zoom(.91),
     ' ':()=>$('#spin').click()}[e.key];
-  if(action){e.preventDefault();action()}
+  if(action){e.preventDefault();action();if(flat&&e.key.startsWith('Arrow'))turn(e.key==='ArrowLeft'?-.243:e.key==='ArrowRight'?.243:0,0)}
 };
 $('#reset').onclick=reset;
 $('#spin').onclick=()=>{bubbles(false);rotate(!spin)};
@@ -91,7 +91,7 @@ $('#photo').onclick=()=>{
 let last=0;
 function update(now){
   const t=now*.001;
-  if(!reduced&&now>=nextBlink){blinkAt=now;nextBlink=now+4300+Math.random()*4900}
+  if(!flat&&!reduced&&now>=nextBlink){blinkAt=now;nextBlink=now+4300+Math.random()*4900}
   if(spin){state.yaw+=min(55,now-last)*.00047;dirty=true}
   last=now;
   if(fizz||blinkAt||dirty){
@@ -118,12 +118,37 @@ function update(now){
   }
   requestAnimationFrame(update);
 }
+// A 16-angle turntable keeps the portrait usable without GPU rendering.
+async function turntable(){
+  flat=true;
+  const ctx=canvas.getContext('2d'),atlas=new Image();
+  atlas.src='turn.webp';await atlas.decode();
+  $('#surfaces').hidden=true;$('#bubbles').hidden=true;
+  const note=document.createElement('span');
+  note.className='fallback';note.textContent='16 views · Drag to turn';
+  note.title='Enable WebGL 2 for the full interactive portrait.';
+  document.querySelector('footer').prepend(note);
+  $('#tip').textContent='WebGL 2 unavailable';
+  canvas.setAttribute('aria-label','16 rendered views of Yoshi. Drag horizontally or use left and right arrows to turn, pinch to zoom.');
+  return ({yaw,zoom})=>{
+    const i=((Math.round(yaw*8/PI)%16)+16)%16;
+    const w=canvas.width,h=canvas.height,d=min(w,h)*zoom;
+    ctx.clearRect(0,0,w,h);
+    ctx.drawImage(atlas,i%4*640,Math.floor(i/4)*640,640,640,(w-d)/2,(h-d)/2,d,d);
+  };
+}
 async function start(){
   const response=await fetch('coat.jpg');
   if(!response.ok)throw Error('The coat texture could not load. Please reload.');
   let blob=await response.blob();coat=new Uint8Array(await blob.arrayBuffer());
   let img=new Image();img.src=URL.createObjectURL(blob);await img.decode();
-  parts=makePortrait();draw=renderer(canvas,parts,img);URL.revokeObjectURL(img.src);
+  parts=makePortrait();
+  if(canvas.getContext('webgl2',{alpha:true,antialias:true,preserveDrawingBuffer:true})){
+    draw=renderer(canvas,parts,img);
+  }else{
+    draw=await turntable();
+  }
+  URL.revokeObjectURL(img.src);
   new ResizeObserver(size).observe(canvas);size();
   nextBlink=performance.now()+5300;update(performance.now());
   statusBox.hidden=true;document.body.classList.add('ready');
