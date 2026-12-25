@@ -204,7 +204,7 @@ function renderer(canvas,model){
       vec2 o=vec2(i.x/mix(.27,.56,pupil),i.y/mix(.52,.66,pupil));
       float slit=length(vec2(o.x*(1.+.20*(1.-pupil)*o.y*o.y),o.y));
       float fibre=ring(a,90.,r*2.5)*.55+ring(a,41.,r*4.+9.)*.45,cloud=ring(a,9.,r*3.+30.);
-      vec3 olive=vec3(.47,.465,.27),gold=vec3(.635,.53,.305),amber=vec3(.64,.45,.265);
+      vec3 olive=vec3(.40,.395,.26),gold=vec3(.545,.455,.285),amber=vec3(.585,.415,.26);
       vec3 iris=mix(olive,gold,smoothstep(.25,.62,r+.10*cloud));
       iris=mix(iris,amber,smoothstep(.55,.98,r+.12*cloud));
       iris*=.84+.30*fibre;
@@ -281,7 +281,7 @@ function renderer(canvas,model){
     const c=cos,s=sin;
     return times([c(roll),s(roll),0,-s(roll),c(roll),0,0,0,1],times([1,0,0,0,c(pitch),s(pitch),0,-s(pitch),c(pitch)],[c(yaw),0,-s(yaw),0,1,0,s(yaw),0,c(yaw)]));
   }
-  return ({yaw=0,pitch=0,roll=0,zoom=1,face=0,blink=0,mode=0,light=0,gaze=[0,0],twitch=0,look=[0,0,0],breath=0,flick=0,pupil=.42,detail=1}={})=>{
+  return ({yaw=0,pitch=0,roll=0,zoom=1,face=0,blink=0,mode=0,light=0,gaze=[0,0],twitch=0,look=[0,0,0],breath=0,flick=0,pupil=.58,detail=1}={})=>{
     const {width:w,height:h}=canvas;
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     // Fit the seated cat or his face; zooming in drifts towards the eyes.

@@ -63,8 +63,8 @@ canvas.onpointermove=e=>{
 function watch(e){
   const box=canvas.getBoundingClientRect(),d=min(box.width,box.height);
   const x=(e.clientX-box.left-box.width*.5)/d,y=(e.clientY-box.top-box.height*(close?.45:.24))/d;
-  const yaw=Math.atan2(sin(state.yaw),cos(state.yaw)),ahead=smooth(1.5,.9,abs(yaw));
-  const h=max(-.62,min(.62,x*1.15-yaw*.8))*ahead,v=max(-.30,min(.34,y*.8-state.pitch*.5))*ahead;
+  const yaw=Math.atan2(sin(state.yaw),cos(state.yaw)),ahead=smooth(1.9,1.25,abs(yaw));
+  const h=max(-.95,min(.95,x*1.15-yaw*.9))*ahead,v=max(-.30,min(.34,y*.8-state.pitch*.5))*ahead;
   look.goal=[h,v,-h*.12,x*.30*ahead,-y*.28*ahead];look.pointer=performance.now();dirty=true;
 }
 canvas.onpointerleave=()=>{look.pointer=0;look.next=performance.now()+700};
@@ -122,7 +122,9 @@ function update(now){
     if(now>=nextFlick){flickAt=now;nextFlick=now+5200+Math.random()*7000}
     // Left alone he glances about, mostly back at you.
     if(!fizz&&now-look.pointer>4000&&now>=look.next){
-      const you=Math.random()<.5,h=you?max(-.5,min(.5,-state.yaw*.75)):(Math.random()-.5)*.8,v=you?0:(Math.random()-.5)*.26;
+      // Turned side-on, he looks back over his shoulder.
+      const yaw=Math.atan2(sin(state.yaw),cos(state.yaw)),near=abs(yaw)<1.7;
+      const you=near&&Math.random()<.6,h=you?max(-.95,min(.95,-yaw*.9)):(Math.random()-.5)*.8,v=you?0:(Math.random()-.5)*.26;
       look.goal=[h,v,(Math.random()-.5)*.14,h*.25,-v*.4];look.next=now+2100+Math.random()*3800;
     }
   }
@@ -149,11 +151,11 @@ function update(now){
       look.now=look.now.map((x,i)=>x+(look.goal[i]-x)*(i<3?ease:quick));
       const [h,v,tilt,ex,ey]=look.now;
       frame.look=[h,v,tilt];frame.gaze=[ex,ey];
-      frame.breath=.5+.5*sin(t*1.55);frame.pupil=.42+.04*sin(t*.61)+(fizz?.38:0)+state.light*.42;
+      frame.breath=.5+.5*sin(t*1.55);frame.pupil=min(1,.58+.05*sin(t*.61)+(fizz?.32:0)+state.light*.32);
       state.face+=(Number(close)-state.face)*(1-exp(-step*.0075));
       if(abs(state.face-close)<.001)state.face=Number(close);
       frame.face=state.face;
-    }else frame.pupil=.42+state.light*.42;
+    }else frame.pupil=.58+state.light*.32;
     if(flickAt){
       const f=(now-flickAt)/1500;
       frame.flick=sin(PI*smooth(0,1,f))*(.75+.25*cos(f*13));
@@ -173,7 +175,7 @@ function update(now){
 async function turntable(){
   flat=true;
   const ctx=canvas.getContext('2d'),atlas=new Image();
-  atlas.src='turn.webp?v=4';await atlas.decode();
+  atlas.src='turn.webp?v=5';await atlas.decode();
   $('#surfaces').hidden=$('#bubbles').hidden=$('#face').hidden=true;
   const note=document.createElement('span');
   note.className='fallback';note.textContent='16 views · Drag to turn';
@@ -189,7 +191,7 @@ async function turntable(){
   };
 }
 async function start(){
-  const response=await fetch('yoshi.bin?v=4');
+  const response=await fetch('yoshi.bin?v=5');
   if(!response.ok)throw Error('The sculpt could not load. Please reload.');
   model=makePortrait(await response.arrayBuffer());
   if(canvas.getContext('webgl2',{alpha:true,antialias:true,preserveDrawingBuffer:true})){

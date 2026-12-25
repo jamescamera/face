@@ -62,6 +62,9 @@ const types={'.js':'text/javascript','.html':'text/html','.css':'text/css','.web
       await page.waitForTimeout(500);await shot('phone');
       await page.click('#bubbles');await page.waitForTimeout(3500);await shot('phone-bubbles');
       assert(await page.evaluate(()=>state.face>.5&&frame.look.some(v=>Math.abs(v)>.02)),'follows the bubble');
+      await page.click('#reset');
+      await page.evaluate(()=>{state.yaw=1;state.face=0;look.next=0;Math.random=()=>.3});
+      await page.waitForFunction(()=>look.now[0]<-.75,null,{timeout:15000});await shot('phone-shoulder'); // looks back at you
       await page.click('#theme');await page.click('#surfaces button:nth-child(2)');await page.waitForTimeout(600);await shot('phone-clay');
       await page.setViewportSize({width:320,height:568});await page.waitForTimeout(500);await shot('small');
       assert(await page.evaluate(()=>[...document.querySelectorAll('footer button')].every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})),'controls fit at 320');
@@ -82,7 +85,7 @@ const types={'.js':'text/javascript','.html':'text/html','.css':'text/css','.web
       const data=await page.evaluate(()=>{
         const sheet=document.createElement('canvas'),x=sheet.getContext('2d');sheet.width=sheet.height=2560;x.imageSmoothingQuality='high';
         canvas.width=canvas.height=1280;
-        for(let i=0;i<16;i++){draw({yaw:i*PI/8,pitch:.07,pupil:.42});x.drawImage(canvas,i%4*640,Math.floor(i/4)*640,640,640)}
+        for(let i=0;i<16;i++){draw({yaw:i*PI/8,pitch:.07});x.drawImage(canvas,i%4*640,Math.floor(i/4)*640,640,640)}
         return sheet.toDataURL('image/webp',.86);
       });
       fs.writeFileSync(path.join(root,'yoshi/turn.webp'),Buffer.from(data.split(',')[1],'base64'));
