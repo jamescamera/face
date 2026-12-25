@@ -6,9 +6,11 @@ An interactive head-and-shoulders portrait reconstructed from a short phone vide
 
 ## Portrait 02 · [Yoshi Babaganoush](./yoshi/)
 
-The Yoshi tab opens a separate WebGL 2 viewer. Drag to turn, pinch or scroll to zoom, tap to blink, or try Bubbles. Use the arrow keys to turn, plus and minus to zoom, Space to spin and Home to reset. The camera saves a transparent 2048 × 2048 PNG. The download arrow builds a neutral textured GLB locally (about 24 MB). Blinks, bubble tracking, eye reflections and the ear twitch are viewer effects.
+The Yoshi tab opens a separate WebGL 2 viewer of the whole cat, sitting. Drag to turn, pinch or scroll to zoom, tap to blink, or try **Bubbles**. His head and eyes follow a mouse, a tap or the biggest bubble, and he breathes, glances about and flicks his tail. The cat button moves in on his face. Use the arrow keys to turn, plus and minus to zoom, Space to spin and Home to reset. Reduced-motion mode keeps him still. The camera saves a transparent 2048 × 2048 PNG. The download arrow builds a neutral GLB with 230,000 separate hairs locally (about 26 MB).
 
-The head is a photo-guided sculpture. Its shape, physical scale, underside and unseen surfaces are estimates. The coat atlas uses samples of Yoshi’s fur. The original photographs are not included. Without WebGL 2, the viewer uses 16 rendered angles with drag, zoom and download controls. The sculpt and strand placement are generated deterministically by [sculpt.js](./yoshi/sculpt.js). Serve the repository root and visit `/yoshi/` to run it locally.
+He is sculpted as a signed distance field in [build_yoshi.cjs](./tools/build_yoshi.cjs), with proportions and markings measured from photographs. The script writes `yoshi/yoshi.bin`: the surface, his coat colours, the comb direction, hair length and nine spherical harmonics of light visibility per vertex. [sculpt.js](./yoshi/sculpt.js) grows about 650,000 hairs from it on load, always the same way. The viewer draws fewer hairs on phones, and fewer again if the display cannot keep up. Physical scale, the underside and unseen surfaces are estimates. The original photographs are not included.
+
+Without WebGL 2, the viewer uses 16 rendered angles with drag, zoom and download controls. Serve the repository root and visit `/yoshi/` to run it locally. After changing the sculpt, run `node tools/build_yoshi.cjs` (add `--draft` for a quick look), then `node tools/check_yoshi.cjs turn` to rebuild the 16 angles and `node tools/check_yoshi.cjs` to test the page. The check needs Playwright.
 
 ## View
 

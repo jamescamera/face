@@ -49,3 +49,4 @@ footer {gap:6px}
   .tray button {height:32px}
 }
 .night #theme[aria-pressed=true],.night #spin[aria-pressed=true] {background:#f9f8f2;color:#1c1d1b}
+.close #stage canvas {-webkit-mask-image:linear-gradient(to top,transparent,black 13%);mask-image:linear-gradient(to top,transparent,black 13%)}
