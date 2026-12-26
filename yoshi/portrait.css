@@ -1,5 +1,5 @@
-body {background:radial-gradient(ellipse at 50% 40%,#faf9f5,#e6e6e1 74%,#dadbd6)}
-body.night {background:radial-gradient(ellipse at 50% 42%,#464846,#1d2022 72%,#151718);color:#f4f4ed;--line:#ffffff42}
+body {background:radial-gradient(ellipse at 48% 40%,#f0f0ee 0%,#d7d8d8 72%,#cbcccd 100%)}
+body.night {background:radial-gradient(ellipse at 50% 42%,#545559,#25272c 72%,#17191e);color:#f4f4ed;--line:#ffffff42}
 header h1 a {gap:9px}
 header .exports>* {background:#fff5}
 .night header .exports>*,.night #models,.night .tray {background:#333737}

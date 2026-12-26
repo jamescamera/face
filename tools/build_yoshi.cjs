@@ -46,14 +46,14 @@ function eyeLocal(x,y,z){
 }
 function opening(h,k){
   // Outer edge positive h. The inner corner drops towards the nose.
-  const lift=k-.03*h+.004;
-  const upper=lift>0?.131:.134;
-  const main=(hypot(h/.146,lift/upper)-1)*.13;
+  const lift=k-.115*h+.003;
+  const upper=lift>0?.124:.131;
+  const main=(hypot(h/.150,lift/upper)-1)*.13;
   const corner=(hypot((h+.124)/.048,(k+.060)/.030)-1)*.034;
   return join(main,corner,.045);
 }
 // Ears: a cupped rounded triangle in its own plane.
-const earI=[.33,.68,.12],earO=[.94,.38,-.34],earT=[.925,1.02,-.09];
+const earI=[.33,.68,.12],earO=[.965,.38,-.33],earT=[.976,1.165,-.045];
 const earN=unit(cross(sub(earO,earI),sub(earT,earI)));
 const earA=unit(sub(earO,earI)),earB=cross(earN,earA);
 const flat2=p=>[dot(sub(p,earI),earA),dot(sub(p,earI),earB)];
@@ -96,15 +96,15 @@ function headDist(x,y,z){
   let d=ell(x,y-.13,z+.14,.80,.632,.76);                                  // cranium
   d=join(d,ell(a-.39,y-.33,z+.10,.35,.355,.46),.20);                       // broad crown between the ears
   d=join(d,ell(a-.49,y-.08,z+.03,.375,.46,.52),.22);                      // temples
-  d=join(d,ell(a-.47,y+.30,z-.03,.495,.435,.60),.24);                   // cheeks
+  d=join(d,ell(a-.489,y+.305,z-.067,.508,.479,.631),.24);                   // cheeks
   d=join(d,ell(x,y-.10,z-.25,.62,.52,.455),.20);                          // brow and face
-  d=join(d,ell(a-.37,y-.195,z-.52,.24,.075,.125),.13);                    // brow ridge
+  d=join(d,ell(a-.37,y-.187,z-.526,.254,.086,.134),.13);                    // brow ridge
   d=join(d,ell(a-.30,y+.30,z-.53,.33,.22,.29),.16);                       // under the eye
   d=join(d,ell(x,y+.17,z-.64,.185,.30,.215),.13);                         // broad short bridge
-  d=join(d,ell(a-.150,y+.505,z-.695,.255,.150,.215),.13);                  // whisker pads
-  d=join(d,ell(a-.38,y+.50,z-.42,.27,.24,.30),.18);                       // jowl meets muzzle
-  d=join(d,ell(x,y+.70,z-.42,.44,.21,.36),.16);                           // jaw
-  d=join(d,ell(x,y+.672,z-.605,.27,.135,.215),.10);                       // chin
+  d=join(d,ell(a-.16,y+.505,z-.693,.266,.162,.225),.13);                  // whisker pads
+  d=join(d,ell(a-.39,y+.50,z-.42,.303,.248,.315),.18);                       // jowl meets muzzle
+  d=join(d,ell(x,y+.70,z-.42,.444,.20,.368),.16);                           // jaw
+  d=join(d,ell(x,y+.672,z-.605,.28,.16,.22),.10);                       // chin
   // lids
   const [h,k,f]=eyeLocal(x,y,z);
   const ball=hypot(h,k,f);
@@ -129,41 +129,45 @@ function headDist(x,y,z){
   return d;
 }
 const floorY=-3.32;
-const tail=[[.2,-2.85,-1.95],[.85,-3.02,-1.98],[1.42,-3.09,-1.55],[1.70,-3.10,-.95],[1.74,-3.10,-.35],[1.60,-3.09,.18]];
+const tail=[[.2,-2.85,-1.95],[.85,-3.08,-1.98],[1.38,-3.12,-1.62],[1.61,-3.13,-1.10],[1.68,-3.13,-.46],[1.63,-3.13,.12],[1.43,-3.14,.58],[1.11,-3.15,.81]];
 function bodyDist(x,y,z){
   const a=abs(x);
-  let d=limb(x,y,z,[0,-.45,-.2],[0,-1.25,-.14],.71,.84);                   // neck ruff
-  d=join(d,limb(x,y,z,[0,-.05,-.38],[0,-1.35,-.60],.60,.87),.26);           // nape, straight into the back
-  d=join(d,ell(x,y+1.62,z-.03,.88,.92,.76),.32);                           // chest
+  let d=limb(x,y,z,[0,-.45,-.2],[0,-1.25,-.14],.689,.745);                   // neck ruff
+  d=join(d,limb(x,y,z,[0,-.05,-.38],[0,-1.35,-.60],.60,.805),.25);           // nape, straight into the back
+  d=join(d,ell(x,y+1.61,z-.015,.845,.905,.675),.285);                           // chest
   let b=join(ell(x,y+2.02,z+.82,1.07,1.22,1.0),ell(x,y+2.55,z+1.05,1.13,.80,.98),.4);
-  b=join(b,ell(x,y+1.50,z+.45,.97,.78,.74),.45);
+  b=join(b,ell(x,y+1.56,z+.45,.94,.81,.74),.45);
   d=join(d,b,.35);
-  d=join(d,ell(a-.80,y+2.60,z+.66,.49,.68,.84),.17);                       // haunches
+  d=join(d,ell(a-.788,y+2.60,z+.66,.503,.73,.862),.17);                       // haunches
   // Loose skin folds where the neck meets the shoulder.
-  if(a>.35&&y>-1.9&&y<-.8)d+=.030*sin(25*(y*.85+z*.55)+2.4*noise(x*3,y*3,z*3))*bump((a-.80)/.28,(y+1.36)/.27,(z-.05)/.36);
-  let leg=join(limb(a,y,z,[.52,-1.75,.20],[.445,-2.55,.42],.40,.262),
-    limb(a,y,z,[.445,-2.55,.42],[.43,-3.05,.47],.255,.208),.10);
-  leg=join(leg,ell(a-.435,y+3.155,z-.62,.225,.158,.29),.09);
+  if(a>.35&&y>-1.9&&y<-.8)d+=.021*sin(25*(y*.85+z*.55)+2.4*noise(x*3,y*3,z*3))*bump((a-.80)/.28,(y+1.36)/.27,(z-.05)/.36);
+  // His right forepaw rests slightly ahead of his left.
+  const reach=.085*smooth(-2.10,-3.06,y)*smooth(.05,.39,z)*smooth(0,-.25,x);
+  z-=reach;
+  let leg=join(limb(a,y,z,[.56,-1.737,.272],[.435,-2.47,.454],.365,.261),
+    limb(a,y,z,[.435,-2.47,.454],[.397,-3.086,.515],.25,.197),.10);
+  leg=join(leg,ell(a-.414,y+3.169,z-.653,.232,.185,.269),.13);
   for(let i=0;i<4;i++){
     const t=i-1.5;
-    leg=join(leg,ell(a-.435-t*.103,y+3.205,z-.845+abs(t)*.042,.058,.090,.095),.018);
+    leg=join(leg,ell(a-.424-t*.113,y+3.216+abs(t)*.009,z-.856+abs(t)*.055,.080,.131,.127),.035);
   }
-  d=join(d,leg,.11);
-  let foot=limb(a,y,z,[1.0,-3.13,-.55],[1.05,-3.16,.10],.17,.165);
+  z+=reach;
+  d=join(d,leg,.157);
+  let foot=limb(a,y,z,[1.0,-3.13,-.55],[1.05,-3.16,.10],.189,.183);
   for(let i=0;i<4;i++){
     const t=i-1.5;
-    foot=join(foot,ell(a-1.055-t*.082,y+3.215,z-.225+abs(t)*.035,.048,.075,.08),.018);
+    foot=join(foot,ell(a-1.055-t*.092,y+3.23,z-.226+abs(t)*.035,.064,.107,.104),.036);
   }
   d=join(d,foot,.08);
   let t=1e9;
-  for(let i=0;i<tail.length-1;i++)t=join(t,limb(x,y,z,tail[i],tail[i+1],.175+.006*i,.181+.006*i),.03);
+  for(let i=0;i<tail.length-1;i++)t=join(t,limb(x,y,z,tail[i],tail[i+1],.173+.006*min(i,7-i),.173+.006*min(i+1,6-i)),.067);
   d=join(d,t,.05);
-  return cut(d,y-floorY,.09);
+  return cut(d,y-floorY,.044);
 }
 function dist(x,y,z){
   let d=1e9;
   if(y>-1.6)d=headDist(x,y,z);
-  if(y<.6){const b=bodyDist(x,y,z);d=y>-1.6?join(d,b,.085):b}
+  if(y<.6){const b=bodyDist(x,y,z);d=y>-1.6?join(d,b,.138):b}
   return d;
 }
 function grad(x,y,z,e=.004){
@@ -221,15 +225,16 @@ function curve(table,y){ // descending y
   return table[table.length-1][1];
 }
 // Bib half-angle around the neck: his right, then his left.
-const bibR=[[-.6,2.0],[-1.0,1.85],[-1.25,1.50],[-1.45,1.18],[-1.7,.94],[-2.0,.68],[-2.4,.42],[-3,.4]];
-const bibL=[[-.6,1.75],[-1.0,1.55],[-1.2,1.12],[-1.45,.97],[-1.7,.86],[-2.0,.70],[-2.4,.42],[-3,.4]];
+const bibR=[[-.6,2.0],[-1.0,1.85],[-1.25,1.42],[-1.45,1.07],[-1.7,.80],[-2.0,.61],[-2.4,.52],[-3,.46]];
+const bibL=[[-.6,1.75],[-1.0,1.55],[-1.2,1.05],[-1.45,.83],[-1.7,.72],[-2.0,.64],[-2.4,.42],[-3,.4]];
 function part(p){ // which limb a point belongs to
   const [x,y,z]=p,a=abs(x);
   const head=y>-1.5?headDist(x,y,z):9,ear=y>.2?earDist(x,y,z):9;
   let t=9;for(let i=0;i<tail.length-1;i++)t=min(t,limb(x,y,z,tail[i],tail[i+1],.18,.19));
-  const leg=min(limb(a,y,z,[.52,-1.75,.20],[.445,-2.55,.42],.40,.262),limb(a,y,z,[.445,-2.55,.42],[.43,-3.05,.47],.255,.208),ell(a-.435,y+3.17,z-.66,.235,.17,.33));
+  const lz=z-.085*smooth(-2.10,-3.06,y)*smooth(.05,.39,z)*smooth(0,-.25,x);
+  const leg=min(limb(a,y,lz,[.56,-1.737,.272],[.435,-2.47,.454],.365,.261),limb(a,y,lz,[.435,-2.47,.454],[.397,-3.086,.515],.25,.197),ell(a-.415,y+3.17,z-.70,.255,.197,.405));
   const foot=limb(a,y,z,[1.0,-3.13,-.55],[1.05,-3.16,.18],.17,.17);
-  return {head:head<.03,ear:ear<.02&&ear<head+.02,tail:t<.04,leg:leg<.05&&z>0,foot:foot<.06,headGap:head};
+  return {head:head<.03,ear:ear<.02&&ear<head+.02,tail:t<.058,leg:(leg<.05||y<-2.91&&a<.75)&&z>0,foot:foot<.06||y<-2.98&&z>-.18&&z<.38&&a>.76&&a<1.29,headGap:head};
 }
 function markings(p,n,w){
   const [x,y,z]=p,a=abs(x);
@@ -237,12 +242,13 @@ function markings(p,n,w){
   if(w.head){if(z>.12)white=-polygon(muzzle,x,y)}
   else if(!w.tail){
     const az=atan2(x,z+.25),limit=az<0?curve(bibR,y):curve(bibL,y);
-    white=(limit-abs(az))*.8;
+    white=(limit-abs(az))*.8+.045*noise(x*7,y*6,z*7)+.024*noise(x*18,y*19,z*18);
+    if(y<-1.9)white=max(white,min(.335-a,.18+z));
     if(y>-1.3&&z<-.55)white=-1;
     if(w.leg){
       const wrist=(x<0?-2.50:-2.42)+.05*sin(5*x+1);
       const sock=wrist-y-(x>0?.22*smooth(.38,.62,a):.06*smooth(.4,.65,a));
-      white=max(sock,min(white,((x<0?.31:.41)-a)*.9));
+      white=max(sock,min(white,((x<0?.29:.36)-a)*.9));
     }else if(y<-2.3&&white<0)white=-1;
     if(w.foot&&y<-2.9)white=max(white,z+.12);
   }
@@ -251,11 +257,11 @@ function markings(p,n,w){
   if(w.head){
     const front=smooth(.1,.5,z);
     l+=.17*bump(x/.12,(y+.23)/.17)*smooth(.6,.8,z);                          // pale bridge
-    l+=.15*bump((a-.44)/.20,(y+.19)/.06)+.17*bump((a-.33)/.17,(y-.185)/.045); // eye surrounds
+    l+=.15*bump((a-.44)/.20,(y+.19)/.06)+.085*bump((a-.33)/.17,(y-.185)/.045); // eye surrounds
     l-=.10*bump(x/.10,(y-.16)/.18);
     // Wavering brow stripes that open towards the crown.
     const fan=x/(.62+.55*clamp(y)),wander=.55*noise(x*4,y*5,3)+.35*noise(x*9,y*3,7);
-    l+=.15*(.65+.6*noise(x*7,y*4,11))*sin(fan*39+wander*4.5)*smooth(.10,.28,y)*smooth(.62,.35,a)*front;
+    l+=.102*(.65+.6*noise(x*7,y*4,11))*sin(fan*39+wander*4.5)*smooth(.10,.28,y)*smooth(.62,.35,a)*front;
     // Cheek bars sweep back from the eye.
     const bar=y+.05+.18*(a-.5)+.05*noise(x*5,y*5,z*5);
     l-=.24*bump((a-.74)/.22,(bar+.02)/.055)*smooth(-.25,.2,z)+.20*bump((a-.66)/.27,(bar+.33)/.07);
@@ -273,13 +279,13 @@ function markings(p,n,w){
   if(w.ear)l*=.95;
   // His face is a cooler grey than the brown-lilac of his back.
   const back=w.head?smooth(.30,-.55,z):1;
-  let c=[.532,.499,.482].map((v,i)=>v*mix(1,[.955,.928,.910][i],back)*l*(1+[.006,0,-.010][i]*noise(x*3,y*3+20,z*3)));
+  let c=[.501,.489,.485].map((v,i)=>v*mix(1,[.98,.949,.938][i],back)*l*(1+[.006,0,-.010][i]*noise(x*3,y*3+20,z*3)));
   const paint=(t,k)=>{c=c.map((v,i)=>mix(v,k[i],t))};
   // A scuffed smudge in the crease of his throat.
   if(!w.head&&z>.2)white-=.16*bump((x+.20)/.13,(y+1.17)/.05);
   if(w.head&&z>.4){
     // Tear marks below each inner corner, darker on his right.
-    const fleck=.80+.75*noise(x*38,y*38,z*38);
+    const fleck=.676+.69*noise(x*38,y*38,z*38);
     const tear=(x<0?bump((a-.226)/.032,(y+.140)/.027)+.8*bump((a-.268)/.030,(y+.172)/.022):bump((a-.222)/.028,(y+.150)/.042))
       +.45*bump((a-.214)/.022,(y+.075)/.045);
     paint(clamp(tear*fleck*1.35-.12),[.07,.055,.05]);
@@ -346,19 +352,23 @@ function groom(p,n,w,bare){
     if(z>.45){const [h,k]=eyeLocal(x,y,z);len*=mix(.30,1,smooth(.02,.15,opening(h,k)))}
     if(z>.55)len*=1-.72*bump((y-lipY(a))/.045)*smooth(.34,.2,a);
     if(y<-.68&&z>.4)len+=.03;
-    len+=.10*bump((a-.29)/.075,(y-.70)/.10,(z+.02)/.20);      // tufts beside the ears
+    len+=.026*bump((a-.29)/.085,(y-.70)/.10,(z+.02)/.20);      // tufts beside the ears
   }else if(w.tail){
     let best=9,dir=[0,0,1];
     for(let i=0;i<tail.length-1;i++){const t=limb(x,y,z,tail[i],tail[i+1],.18,.18);if(t<best){best=t;dir=unit(sub(tail[i+1],tail[i]))}}
-    d=dir;len=.17;
+    d=dir;len=.122;
   }else{
     d=[x*.22,-1,-.12];len=.15;
     if(w.leg){d=[0,-1,.10];len=mix(.055,.11,smooth(-2.9,-2.1,y));if(y<-3.0){d=[0,-.45,1];len=.045}}
     else if(w.foot&&y<-2.9){d=[0,-.3,1];len=.05}
     else{
-      if(z>.1)len=.175;                                          // bib
+      if(z>.1)len=.138+.025*noise(x*4,y*5,z*5);                                          // bib
       const rear=smooth(-.2,-1.1,z);d=[x*mix(.22,.5,rear),-1,mix(-.05,-.35,rear)];
       if(a>.75&&y<-2)d=[s*.15,-.75,-.65];
+      if(z>.25&&y>-2.4){
+        const curl=.29*noise(x*3,y*4,z*4);
+        d=[.68*x+curl,-.9,.22*cos(y*11)];
+      }
     }
   }
   d[0]+=.16*noise(x*5,y*5,z*5);d[1]+=.16*noise(x*5+40,y*5,z*5);d[2]+=.16*noise(x*5,y*5+70,z*5);
@@ -370,7 +380,9 @@ const stride=28,range=3.6;
 const b8=v=>clamp(round(v*255),0,255),i8=v=>clamp(round(v*127),-127,127);
 function paintVertex(out,o,p){
   const n=grad(...p,.006),w=part(p),bare=skin(p,n,w),[white,c]=markings(p,n,w),[d,len]=groom(p,n,w,bare),v=visibility(p,n);
-  for(let a=0;a<3;a++)out.setInt16(o+a*2,round(p[a]/range*32767),true);
+  // Lengthen the forearms below the shoulders without stretching his feet.
+  const drop=.175*smooth(-1.45,-2.95,p[1]);
+  for(let a=0;a<3;a++)out.setInt16(o+a*2,round((p[a]-(a===1?drop:0))/range*32767),true);
   o+=6;n.forEach(t=>out.setInt8(o++,i8(t)));d.forEach(t=>out.setInt8(o++,i8(t)));
   const rgb=bare[0]>0?c.map((t,k)=>mix(t,bare[1][k],bare[2]===4?1:bare[0])):c;
   rgb.forEach(t=>out.setUint8(o++,b8(t)));

@@ -8,7 +8,7 @@ const unit=([x,y,z])=>{let l=hypot(x,y,z)||1;return [x/l,y/l,z/l]};
 const cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a];
 const RANGE=3.6, STRIDE=28, HAIR=32;
 const EYE={x:.366,y:0,z:.553,r:.215,yaw:.17};
-const WHITE=[.925,.905,.89];
+const WHITE=[.936,.925,.918];
 
 function makePortrait(buffer){
   const [magic,N,ni,nl]=new Uint32Array(buffer,0,4);
@@ -47,21 +47,21 @@ function makePortrait(buffer){
     // Locks lean together at two scales, with loose hairs between them.
     const wave=sin(x*31+sin(y*23+z*9)*1.3)*.5+sin(y*41+x*13+z*27)*.5;
     const fine=sin(x*83+y*37)*sin(y*71-z*59+x*11);
-    let dx=d[0]+n[2]*wave*.13+.30*jitter(),dy=d[1]+fine*.16+.30*jitter(),dz=d[2]-n[0]*wave*.13+.30*jitter();
+    let dx=d[0]+n[2]*wave*.13+.262*jitter(),dy=d[1]+fine*.16+.262*jitter(),dz=d[2]-n[0]*wave*.13+.262*jitter();
     const long=v[16]/255*.3,loose=rand();
     // Long coat parts into broader tufts.
     const tuft=sin(x*9+sin(y*7+2)*1.7)*sin(y*8.5+z*6+sin(x*6)*1.4),plush=long>.13?1:long/.13*.5;
-    dx+=.16*plush*tuft*n[2];dz-=.16*plush*tuft*n[0];
+    dx+=.217*plush*tuft*n[2];dz-=.217*plush*tuft*n[0];
     let length=long*(.68+.38*rand()+.13*wave+.10*fine+.12*plush*tuft)*(loose>.985?1.2:1);
-    let lift=inner?.55+.5*rand():.27+.33*rand()+.08*wave;
-    if(inner){dx=d[0]+.12*jitter();dy=d[1]+.12*jitter();dz=d[2]+.12*jitter()}
+    let lift=inner?.55+.5*rand():.315+.27*rand()+.077*wave+.045*tuft;
+    if(inner){dx=d[0]+.33*jitter();dy=d[1]+.37*jitter();dz=d[2]+.24*jitter()}
     const l=hypot(dx,dy,dz)||1;dx=dx/l+n[0]*lift;dy=dy/l+n[1]*lift;dz=dz/l+n[2]*lift;
     const m=hypot(dx,dy,dz);dx/=m;dy/=m;dz/=m;
     // A hair is grey or white; only the boundary is ragged.
-    const edge=(v[15]/255-.5)/4+.030*jitter()+.012*wave,white=smooth(-.012,.012,edge);
-    const tone=.86+.30*rand()+.07*wave+.05*fine+(rand()<.07?-.22:0);
-    let width=clamp(.0019+long*.0135)*(.75+.6*rand()),pale=white;
-    if(inner){pale=clamp((long-.05)/.05)*(rand()<.8?1:.5);width=.0016+.004*long;if(long<.06&&rand()<.35)continue}
+    const edge=(v[15]/255-.5)/4+.038*jitter()+.016*wave+.009*fine,white=smooth(-.012,.012,edge);
+    const tone=.866+.276*rand()+.043*wave+.058*fine+.044*tuft+(rand()<.073?-.19:0);
+    let width=clamp(.00165+long*.0122)*(.75+.6*rand()),pale=white;
+    if(inner){pale=clamp((long-.05)/.05)*(.29+.67*rand());width=.0016+.004*long;if(long<.06&&rand()<.35)continue}
     const o=count++*HAIR;
     for(let k=0;k<3;k++)H.setInt16(o+2*k,(at[k]-n[k]*.006)/RANGE*32767,true);
     H.setInt16(o+6,(width/.02)*32767,true);
@@ -69,7 +69,7 @@ function makePortrait(buffer){
     H.setInt8(o+11,min(127,length/.4*127));
     H.setInt8(o+12,dx*127);H.setInt8(o+13,dy*127);H.setInt8(o+14,dz*127);H.setInt8(o+15,254*jitter());
     for(let k=0;k<3;k++){
-      const grey=v[12+k]*(inner?1.15:1)*tone,bright=WHITE[k]*255*(.84+.11*tone+.05*wave+.05*plush*tuft);
+      const grey=v[12+k]*(inner?1.15:1)*tone,bright=WHITE[k]*255*(.759+.217*tone+.034*wave+.047*plush*tuft);
       H.setUint8(o+16+k,min(255,mix(grey,bright,pale)));
     }
     H.setUint8(o+19,pale*255);
@@ -99,8 +99,15 @@ function makePortrait(buffer){
     return m;
   });
   const whiskers=solid('Whiskers',4);
+  // Keep tubes in the GLB, but also give the live renderer the centre
+  // curves so it can filter strands narrower than a screen pixel.
+  const curves=solid('Whisker curves',4);
   function whisker(root,dir,length,sag,r){
     const path=t=>root.map((p,i)=>p+dir[i]*length*t+sag[i]*t*t);
+    grid(curves,1,30,(u,t)=>{
+      const p=path(t),q=path(t+.001);
+      return [...p,...unit(q.map((x,i)=>x-p[i])),r*(1-.88*pow(t,1.3)),2*u-1,t];
+    });
     grid(whiskers,5,22,(u,t)=>{
       const p=path(t),q=path(t+.001),n=unit(q.map((x,i)=>x-p[i]));
       const b=unit(cross(n,[0,0,1])),c=cross(n,b),a=u*tau,k=b.map((x,i)=>x*cos(a)+c[i]*sin(a));
@@ -111,15 +118,15 @@ function makePortrait(buffer){
   for(const s of [-1,1]){
     // Four rows on each pad: the top row lifts, the lowest hang forward.
     for(let row=0;row<4;row++)for(let i=0;i<(row===1||row===2?5:4);i++){
-      const x=.155+i*.050+row*.012,y=-.470-row*.040-i*.012,z=.965-.34*x*x-.05*row-.24*max(0,x-.2);
-      const down=.05-.24*row-.05*i+.09*jitter(),length=(row===3?.62:.98)+.30*rand()-(i===0?.18:0);
-      whisker([s*x,y,z],unit([s*(.86-.05*row),down,.34-.13*i]),length,
-        [s*(.02+.08*rand()),-.26-.18*rand()-.07*row,-.34-.16*rand()],.0030+.0011*rand());
+      const x=.155+i*.050+row*.012,y=-.470-row*.040-i*.012,z=.89-.19*x*x-.027*row-.4*max(0,x-.22);
+      const down=.165-.208*row-.066*i+.15*jitter(),length=(row===3?.62:.98)+.30*rand()-(i===0?.18:0);
+      whisker([s*x,y,z],unit([s*(.86-.05*row),down,.48-.086*i]),length,
+        [s*(.02+.08*rand()),-.24-.26*rand()-.085*row,-.34-.22*rand()],.00225+.00096*rand());
     }
-    for(let i=0;i<3;i++)whisker([s*(.235+i*.040),.235+.018*i,.735-.02*i],unit([s*(.18+.20*i),.84,.42-.12*i]),
-      .52+.26*rand(),[s*.10,.05-.05*i,-.22],.0024);
-    for(let i=0;i<2;i++)whisker([s*(.66+.04*i),-.33-.05*i,.53],unit([s*.8,-.15,.45]),.40+.1*rand(),[s*.03,-.14,-.12],.0022);
+    for(let i=0;i<3;i++)whisker([s*(.235+i*.040),.235+.018*i,.670-.02*i],unit([s*(.18+.20*i),.84,.42-.12*i]),
+      .49+.27*rand(),[s*.10,.05-.05*i,-.22],.0024);
+    for(let i=0;i<2;i++)whisker([s*(.66+.04*i),-.33-.05*i,.49],unit([s*.8,-.15,.45]),.40+.1*rand(),[s*.03,-.14,-.12],.0022);
   }
-  for(const m of [...eyes,whiskers]){m.V=new Float32Array(m.V);m.I=new Uint32Array(m.I)}
-  return {body:{name:'Coat',data,I,lines,pos,count:N},hair:{data:new Uint8Array(hair,0,count*HAIR),count},eyes,whiskers};
+  for(const m of [...eyes,whiskers,curves]){m.V=new Float32Array(m.V);m.I=new Uint32Array(m.I)}
+  return {body:{name:'Coat',data,I,lines,pos,count:N},hair:{data:new Uint8Array(hair,0,count*HAIR),count},eyes,whiskers,curves};
 }

@@ -2,13 +2,13 @@
 const $=q=>document.querySelector(q);
 const canvas=$('canvas'),statusBox=$('#status');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const home={yaw:-.32,pitch:.07,roll:0,zoom:1};
+const home={yaw:-.21,pitch:.106,roll:0,zoom:1};
 const state={...home,mode:0,light:0,face:0};
 const hands=new Map();
 let flat=false,model,draw,frame,dirty=true,spin=false,fizz=false,blinkAt=0,nextBlink=0;
 // Where he is looking, eased: yaw, pitch and tilt of the head, then the eyes.
 const look={now:[0,0,0,0,0],goal:[0,0,0,0,0],next:0,pointer:0};
-let close=false,flickAt=0,nextFlick=0,drawn=0,sharp=1,slow=0,awake=0;
+let petAt=0,close=false,flickAt=0,nextFlick=0,drawn=0,sharp=1,slow=0,awake=0;
 let detail=matchMedia('(pointer: coarse)').matches?.55:1;
 function save(blob,name){
   const link=document.createElement('a');
@@ -35,7 +35,7 @@ function bubbles(b){
 }
 function closeUp(b){close=b;document.body.classList.toggle('close',b);pressed('#face',b);if(reduced||flat)state.face=Number(b);dirty=true}
 function reset(){
-  bubbles(false);rotate(false);closeUp(false);Object.assign(state,home);blinkAt=0;dirty=true;
+  bubbles(false);rotate(false);closeUp(false);Object.assign(state,home);blinkAt=petAt=flickAt=0;look.now.fill(0);look.goal.fill(0);look.next=performance.now()+2200;dirty=true;
 }
 function zoom(f){state.zoom=max(.63,min(2.85,state.zoom*f));dirty=true}
 function turn(dx,dy){
@@ -71,7 +71,11 @@ canvas.onpointerleave=()=>{look.pointer=0;look.next=performance.now()+700};
 canvas.onlostpointercapture=canvas.onpointercancel=e=>hands.delete(e.pointerId);
 canvas.onpointerup=e=>{
   let p=hands.get(e.pointerId);
-  if(!flat&&p&&!p.moved){blinkAt=performance.now();nextBlink=blinkAt+5100;if(p.touch)watch(e)}
+  if(!flat&&p&&!p.moved){
+    blinkAt=performance.now();nextBlink=blinkAt+5100;
+    if(!reduced){petAt=blinkAt;flickAt=blinkAt;nextFlick=blinkAt+7000}
+    if(p.touch)watch(e);
+  }
   hands.delete(e.pointerId);
 };
 canvas.ondblclick=reset;
@@ -162,10 +166,16 @@ function update(now){
       if(f>=1){flickAt=0;frame.flick=0}
     }
     if(blinkAt){
-      let b=(now-blinkAt)/420;
+      let b=(now-blinkAt)/(petAt?1320:435);
       frame.blink=smooth(0,.26,b)*smooth(.95,.42,b);
       frame.twitch=sin(PI*smooth(.28,.99,b));
-      if(b>=1)blinkAt=0;
+      if(petAt){
+        // A deliberate tap gets a slow blink and a chin lift.
+        const lean=smooth(0,.36,b)*smooth(1,.51,b);
+        frame.look[1]=mix(frame.look[1],-.161,lean);
+        frame.look[2]+=.084*lean;
+      }
+      if(b>=1)blinkAt=petAt=0;
     }
     draw(frame);dirty=false;
   }
@@ -175,7 +185,7 @@ function update(now){
 async function turntable(){
   flat=true;
   const ctx=canvas.getContext('2d'),atlas=new Image();
-  atlas.src='turn.webp?v=5';await atlas.decode();
+  atlas.src='turn.webp?v=6';await atlas.decode();
   $('#surfaces').hidden=$('#bubbles').hidden=$('#face').hidden=true;
   const note=document.createElement('span');
   note.className='fallback';note.textContent='16 views · Drag to turn';
@@ -185,13 +195,13 @@ async function turntable(){
   canvas.setAttribute('aria-label','16 rendered views of Yoshi. Drag horizontally or use left and right arrows to turn, pinch to zoom.');
   return ({yaw,zoom})=>{
     const i=((Math.round(yaw*8/PI)%16)+16)%16;
-    const w=canvas.width,h=canvas.height,d=min(w,h)*zoom;
+    const w=canvas.width,h=canvas.height,d=min(w*1.245,h)*zoom;
     ctx.clearRect(0,0,w,h);
     ctx.drawImage(atlas,i%4*640,Math.floor(i/4)*640,640,640,(w-d)/2,(h-d)/2,d,d);
   };
 }
 async function start(){
-  const response=await fetch('yoshi.bin?v=5');
+  const response=await fetch('yoshi.bin?v=6');
   if(!response.ok)throw Error('The sculpt could not load. Please reload.');
   model=makePortrait(await response.arrayBuffer());
   if(canvas.getContext('webgl2',{alpha:true,antialias:true,preserveDrawingBuffer:true})){

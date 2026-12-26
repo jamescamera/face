@@ -14,6 +14,8 @@ const types={'.js':'text/javascript','.html':'text/html','.css':'text/css','.web
   const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
   async function open(options,init){
     const context=await browser.newContext({acceptDownloads:true,...options}),page=await context.newPage(),errors=[];
+    // The first full coat and 2048 px capture can take longer on software GL.
+    page.setDefaultTimeout(120000);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('response',r=>{if(r.status()>=400&&!r.url().includes('favicon'))errors.push(r.status()+' '+r.url())});
     if(init)await page.addInitScript(init);
@@ -85,8 +87,8 @@ const types={'.js':'text/javascript','.html':'text/html','.css':'text/css','.web
       const data=await page.evaluate(()=>{
         const sheet=document.createElement('canvas'),x=sheet.getContext('2d');sheet.width=sheet.height=2560;x.imageSmoothingQuality='high';
         canvas.width=canvas.height=1280;
-        for(let i=0;i<16;i++){draw({yaw:i*PI/8,pitch:.07});x.drawImage(canvas,i%4*640,Math.floor(i/4)*640,640,640)}
-        return sheet.toDataURL('image/webp',.86);
+        for(let i=0;i<16;i++){draw({yaw:i*PI/8,pitch:.106});x.drawImage(canvas,i%4*640,Math.floor(i/4)*640,640,640)}
+        return sheet.toDataURL('image/webp',.91);
       });
       fs.writeFileSync(path.join(root,'yoshi/turn.webp'),Buffer.from(data.split(',')[1],'base64'));
     }

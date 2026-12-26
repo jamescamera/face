@@ -6,17 +6,37 @@ function renderer(canvas,model){
     uniform mat3 turn,head;
     uniform vec2 scale;
     uniform vec3 centre;
-    uniform float twitch,breath,flick,light;
+    uniform float twitch,breath,flick,light,blink;
     uniform int mode;
+    // Move the actual lid margins over the eye, carrying the neighbouring
+    // coat with them. Follow the spherical surface to avoid sinking through it.
+    vec3 closeLids(vec3 p){
+      if(blink<=0.||p.z<.51||abs(p.y)>.36)return p;
+      vec2 delta=vec2(abs(p.x)-${EYE.x},p.z-${EYE.z});
+      vec2 axis=vec2(${sin(EYE.yaw).toFixed(6)},${cos(EYE.yaw).toFixed(6)});
+      float h=dot(delta,vec2(axis.y,-axis.x)),f=dot(delta,axis);
+      if(f<=.035||abs(h)>.348)return p;
+      float y=p.y-.115*h+.003;
+      float mask=(1.-smoothstep(.935,2.02,length(vec2(h/.151,y/.128))))*smoothstep(.035,.127,f);
+      float seam=-.022+.78*h*h;
+      // Leave a small strip of dark lash line between the two folds.
+      seam+=.0045*sign(y);
+      float moved=mix(p.y,seam,blink*mask);
+      float r2=dot(delta,delta)+p.y*p.y-h*h;
+      float push=sqrt(max(0.,r2-moved*moved))-f;
+      p.x+=sign(p.x)*axis.x*push;p.z+=axis.y*push;p.y=moved;
+      return p;
+    }
     float bend(vec3 p){return smoothstep(-1.42,-.66,p.y+.10*p.z);}
     // Neck, ribs, ear and tail move the sculpt without a skeleton.
     vec3 pose(vec3 p,inout vec3 n,inout vec3 d,out float w){
       w=bend(p);
       float ear=smoothstep(.62,1.02,p.y)*smoothstep(.45,.7,p.x);
       p.x+=ear*twitch*.10;p.y-=ear*twitch*.055;p.z-=ear*twitch*.05;
-      p+=n*breath*.017*exp(-pow((p.y+1.75)/.62,2.))*smoothstep(-1.9,.4,p.z);
-      float t=smoothstep(1.28,1.46,p.x)*smoothstep(-2.6,-2.8,p.y)*smoothstep(-1.1,.4,p.z);
-      p.y+=flick*.34*t*t;p.x+=flick*.10*t*t;
+      float chest=(p.y+1.75)/.62;
+      p+=n*breath*.017*exp(-chest*chest)*smoothstep(-1.9,.4,p.z);
+      float t=smoothstep(.79,.90,p.x)*(1.-smoothstep(-3.07,-2.90,p.y))*smoothstep(-.53,.84,p.z)*smoothstep(1.36,1.61,p.x+p.z*.68);
+      p.y+=flick*.27*t*t;p.x+=flick*.055*t*t;
       vec3 pivot=vec3(0.,-.78,-.24);
       if(w>0.){
         p=mix(p,head*(p-pivot)+pivot,w);
@@ -35,24 +55,24 @@ function renderer(canvas,model){
         +b.z*.315392*(3.*l.z*l.z-1.)+c*.546274*(l.x*l.x-l.y*l.y)),0.,1.);
     }
     vec3 local(vec3 l,float w){vec3 a=l*turn;return normalize(mix(a,a*head,w));}
-    vec3 keyDir(){return normalize(mix(vec3(-.62,.66,.62),vec3(.78,.50,.36),light));}
+    vec3 keyDir(){return normalize(mix(vec3(-.77,.62,.47),vec3(.78,.50,.36),light));}
     vec3 shade(vec3 n,vec3 t,vec3 v,float w,vec4 a,vec4 b,float c,float gloss,float grain,out vec3 sheen){
       vec3 k=local(keyDir(),w),f=local(normalize(vec3(.80,.12,.62)),w),r=local(normalize(vec3(mix(.45,-.75,light),.62,-.66)),w);
       vec3 up=local(vec3(0.,1.,0.),w);
       float kv=seen(k,a,b,c),fv=seen(f,a,b,c),rv=seen(r,a,b,c),open=clamp(a.x*3.7*.42,0.,1.);
-      vec3 key=mix(vec3(1.86,1.81,1.75),vec3(1.62,1.18,.80),light),fill=mix(vec3(.26,.28,.32),vec3(.07,.10,.17),light);
-      vec3 rim=mix(vec3(.80,.85,.93),vec3(.34,.48,.78),light);
-      vec3 room=mix(mix(vec3(.215,.20,.19),vec3(.44,.46,.50),.5+.5*dot(n,up)),mix(vec3(.030,.028,.030),vec3(.060,.075,.115),.5+.5*dot(n,up)),light);
-      float wrap=.36;
+      vec3 key=mix(vec3(2.18,2.115,2.015),vec3(1.62,1.18,.80),light),fill=mix(vec3(.17,.206,.262),vec3(.07,.10,.17),light);
+      vec3 rim=mix(vec3(1.10,1.18,1.27),vec3(.34,.48,.78),light);
+      vec3 room=mix(mix(vec3(.16,.141,.13),vec3(.395,.414,.47),.5+.5*dot(n,up)),mix(vec3(.030,.028,.030),vec3(.060,.075,.115),.5+.5*dot(n,up)),light);
+      float wrap=.32;
       vec3 e=key*pow(kv,1.25)*max(0.,(dot(n,k)+wrap)/(1.+wrap))+fill*fv*max(0.,(dot(n,f)+wrap)/(1.+wrap));
-      e+=room*open*open+rim*rv*.35*max(0.,dot(n,r)+.25);
+      e+=room*open*open+rim*rv*.54*max(0.,dot(n,r)+.25);
       // Kajiya-Kay highlights run along the hair.
-      float hk=dot(t,normalize(k+v)),hr=dot(t,normalize(r+v)),edge=pow(1.-abs(dot(n,v)),2.4);
-      sheen=gloss*(key*kv*max(0.,dot(n,k)+.3)*.11*pow(sqrt(max(0.,1.-hk*hk)),34.)*grain
-        +rim*rv*(.10*pow(sqrt(max(0.,1.-hr*hr)),12.)+.26)*edge);
+      float hk=dot(t,normalize(k+v)),hr=dot(t,normalize(r+v)),edge=pow(max(0.,1.-abs(dot(n,v))),2.1);
+      sheen=gloss*(key*kv*max(0.,dot(n,k)+.3)*.075*pow(sqrt(max(0.,1.-hk*hk)),34.)*grain
+        +rim*rv*(.10*pow(sqrt(max(0.,1.-hr*hr)),12.)+.285)*edge);
       return e;
     }
-    vec3 film(vec3 c){c*=mix(.80,.92,light);c=c*(1.+c*.12)/(1.+c*.42);return pow(c*1.10,vec3(1./2.2));}
+    vec3 film(vec3 c){c*=mix(.81,.92,light);c=c*(1.+c*.098)/(1.+c*.48);return pow(max(c*1.10,vec3(0.)),vec3(1./2.2));}
     vec3 linear(vec3 c){return pow(c,vec3(2.2));}`;
   function make(vertex,fragment){
     const program=gl.createProgram();
@@ -84,24 +104,29 @@ function renderer(canvas,model){
     void main(){
       float t=gl_VertexID<2?0.:gl_VertexID<4?.52:1.,side=gl_VertexID==4?0.:float(gl_VertexID%2)*2.-1.;
       vec3 p=root.xyz*${RANGE},n=normalize(normal.xyz),d=lean.xyz;float w,len=normal.w*.4;
-      p=pose(p,n,d,w);
+      p=pose(closeLids(p),n,d,w);
       // Stand up from the skin, then bow over with the coat.
       vec3 mid=n*len*.24+d*len*.42,end=d*len;
       vec3 q=mix(mix(vec3(0),mid,t),mix(mid,end,t),t),T=normalize(mix(mid,end-mid,t)+1e-5);
-      vec3 s;gl_Position=project(p+q,s);
+      vec3 s;q.y=max(q.y,-3.496-p.y);gl_Position=project(p+q,s);
       vec3 view=normalize(vec3(0.,0.,13.9)-s),vt=turn*T;
       vec2 across=normalize(vec2(-vt.y,vt.x)+1e-5);
-      float width=root.w*.02*fat*(1.-.55*t);
-      width=max(width,pixel*.55);
+      float width=root.w*.02*fat*(1.-.79*t);
+      width=max(width,pixel*(.45-.17*t));
       gl_Position.xy+=across*side*width*scale;
       vec3 V=local(view,w),N0=normalize(normal.xyz),T0=normalize(mix(N0*.24+lean.xyz*.42,lean.xyz,t));
-      vec3 sheen,e=shade(normalize(N0+T0*.40),T0,V,w,va,vb,vc,mix(1.,.75,tint.a),.6+.8*abs(lean.w),sheen);
+      vec3 sheen,e=shade(normalize(N0+T0*.285),T0,V,w,va,vb,vc,mix(1.,.75,tint.a),.6+.8*abs(lean.w),sheen);
       vec3 c=linear(tint.rgb);
       // Neighbours shade the root. White hair scatters light back into it.
-      float depth=mix(mix(.30,.58,tint.a),1.13,smoothstep(0.,.95,t));
+      float depth=mix(mix(.38,.57,tint.a),1.18,smoothstep(0.,.95,t));
       c*=mix(vec3(1.),vec3(1.05,.985,.95),(1.-t)*(1.-tint.a));
-      e+=vec3(.20,.195,.185)*tint.a*(1.-.92*light);
-      C=film(c*e*depth+sheen*smoothstep(.1,.9,t));
+      e+=vec3(.115,.118,.124)*tint.a*(1.-.92*light);
+      if(blink>.0&&p.z>.52){
+        vec2 lid=vec2(abs(p.x)-.39,p.y+.02);
+        e*=1.-blink*.52*(1.-smoothstep(.0,.16,length(lid*vec2(.68,1.42))));
+      }
+      float contact=mix(.29,1.,smoothstep(-3.51,-3.325,p.y+q.y));
+      C=film((c*e*depth+sheen*smoothstep(.05,.86,t))*contact);
     }`,`
     in vec3 C;out vec4 frag;
     void main(){frag=vec4(C,1.);}`);
@@ -120,24 +145,42 @@ function renderer(canvas,model){
       vec3 p=point*${RANGE},n=normalize(normal),d=lean;float w;P=p;
       float region=floor(coat.z*255./50.+.01);
       if(mode>0&&region<4.)p+=n*coat.x*.3*.40*(1.-coat.y);
-      p=pose(p,n,d,w);vec3 s;gl_Position=project(p,s);
+      p=pose(closeLids(p),n,d,w);vec3 s;gl_Position=project(p,s);
       N=turn*n;V=normalize(vec3(0.,0.,13.9)-s);
       vec3 view=local(V,w);
       E=shade(normalize(normal),normalize(lean+1e-4),view,w,va,vb,vc,0.,1.,S);
+      if(blink>.0&&P.z>.54){
+        float h=abs(P.x)-.392;
+        float lid=1.-smoothstep(.137,.175,length(vec2(h,(P.y-.115*h)*1.1)));
+        E*=1.-.80*blink*lid;
+      }
       bald=coat.y;wet=region==1.||region==2.?1.:0.;
       C=tint.rgb;if(region!=1.&&region!=2.&&region!=3.)C=mix(tint.rgb,vec3(.90,.875,.855),smoothstep(.45,.55,tint.a));
     }`,`
     in vec3 N,V,P,C,E,S;in float bald,wet;
     uniform int mode;uniform float light;
+    float nap(vec2 p){
+      vec2 i=floor(p),t=fract(p);t=t*t*(3.-2.*t);
+      vec4 h=fract(vec4(i.x+vec4(0.,1.,0.,1.))*.1031+(i.y+vec4(0.,0.,1.,1.))*.11369);
+      h=fract((h+19.19)*h*71.53);
+      return mix(mix(h.x,h.y,t.x),mix(h.z,h.w,t.x),t.y);
+    }
     out vec4 frag;
-    vec3 film(vec3 c){c*=mix(.80,.92,light);c=c*(1.+c*.12)/(1.+c*.42);return pow(c*1.10,vec3(1./2.2));}
+    vec3 film(vec3 c){c*=mix(.81,.92,light);c=c*(1.+c*.098)/(1.+c*.48);return pow(max(c*1.10,vec3(0.)),vec3(1./2.2));}
     void main(){
       vec3 n=normalize(N),v=normalize(V);
       if(mode==3){frag=vec4(mix(vec3(.20,.205,.20),vec3(.93,.87,.70),light),1.);return;}
       vec3 c=mode==0?C:mode==1?vec3(.80,.755,.69):mix(vec3(.93,.915,.88),vec3(.30,.31,.31),light);
       float rim=pow(1.-max(0.,dot(n,v)),3.);
-      vec3 col=pow(c,vec3(2.2))*E*(mode==0?mix(.62,1.,bald):1.);
+      vec3 col=pow(c,vec3(2.2))*E*(mode==0?mix(.675,1.,bald):1.);
       if(mode==1)col+=.07*rim*E;
+      col*=mix(.26,1.,smoothstep(-3.505,-3.31,P.y));
+      if(mode==0&&bald<1.){
+        // Directional down under the longer strands, especially around the eyes.
+        vec2 uv=vec2(P.x+.28*P.z,P.y);
+        float grain=nap(uv*vec2(482.,91.)+vec2(60.*P.y,0.))-.5;
+        col*=1.+grain*.43*(1.-bald);
+      }
       if(mode==0&&wet>.5){
         // Fine pebbling and a damp highlight on the nose.
         vec3 g=vec3(sin(P.x*310.+sin(P.y*270.)*2.),sin(P.y*330.+sin(P.x*250.)*2.),0.)*.10;
@@ -151,12 +194,21 @@ function renderer(canvas,model){
     layout(location=1) in vec3 normal;
     layout(location=2) in vec3 color;
     out vec3 N,V,Q,W,C;
-    uniform float side;uniform int kind;
+    uniform float side,pixel;uniform int kind;
     ${common}
     void main(){
       vec3 p=point,n=normal,d=vec3(0);float w;p=pose(p,n,d,w);
       vec3 s;gl_Position=project(p,s);
       N=turn*n;V=vec3(0.,0.,13.9)-s;C=color;
+      if(kind==4){
+        vec2 tangent=N.xy*gl_Position.w+s.xy*.072*N.z;
+        vec2 perp=normalize(vec2(-tangent.y,tangent.x)+1e-6);
+        float radius=color.x/(pixel*gl_Position.w);
+        float extent=radius+.83;
+        gl_Position.xy+=color.y*perp*extent*pixel*gl_Position.w*scale;
+        C=vec3(radius,extent*color.y,color.z);Q=W=vec3(0.);
+        return;
+      }
       // Eye space: outward, up, along the socket.
       float cy=${cos(EYE.yaw).toFixed(6)},sy=${sin(EYE.yaw).toFixed(6)};
       vec3 q=(point-vec3(side*${EYE.x},${EYE.y.toFixed(1)},${EYE.z}))/${EYE.r};
@@ -167,7 +219,7 @@ function renderer(canvas,model){
     in vec3 N,V,Q,W,C;
     uniform float side,blink,light,pupil;uniform int kind,mode;uniform vec2 gaze;
     out vec4 frag;
-    vec3 film(vec3 c){c*=mix(.80,.92,light);c=c*(1.+c*.12)/(1.+c*.42);return pow(c*1.10,vec3(1./2.2));}
+    vec3 film(vec3 c){c*=mix(.81,.92,light);c=c*(1.+c*.098)/(1.+c*.48);return pow(max(c*1.10,vec3(0.)),vec3(1./2.2));}
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
       return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);}
@@ -178,10 +230,11 @@ function renderer(canvas,model){
       vec3 n=normalize(N),v=normalize(V);
       if(mode==3){frag=vec4(mix(vec3(.20,.205,.20),vec3(.93,.87,.70),light),1.);return;}
       if(kind==4){
-        vec3 k=normalize(mix(vec3(-.62,.66,.62),vec3(.78,.50,.36),light));
-        float e=mix(.95,.30,light)+mix(.45,.8,light)*max(0.,dot(n,k));
-        vec3 c=mode==0?C:mode==1?vec3(.80,.755,.69):vec3(.7);
-        frag=vec4(film(pow(c,vec3(2.2))*e*mix(vec3(1.),vec3(1.,.88,.74),light)),1.);return;
+        float r=max(.08,C.x),d=abs(C.y),a=(1.-smoothstep(max(0.,r-.54),r+.78,d))*min(1.,2.24*r);
+        vec3 col=mix(vec3(.987,.98,.96),vec3(.89,.83,.766),light);
+        if(mode>0)col=vec3(.84,.80,.75);
+        a*=1.-smoothstep(.82,1.,C.z);
+        frag=vec4(col*a,a);return;
       }
       if(mode>0){
         vec3 c=mode==1?vec3(.80,.755,.69):mix(vec3(.93,.915,.88),vec3(.30,.31,.31),light);
@@ -190,49 +243,53 @@ function renderer(canvas,model){
       vec3 q=normalize(Q),w=normalize(W);float R=${EYE.r};
       vec2 lid=q.xy*R;
       // Upper lid travels most of the way; the lower one lifts to meet it.
-      float fall=mix(.17,-.068+.9*lid.x*lid.x,blink)-.35*lid.x*lid.x*(1.-blink);
-      float rise=mix(-.20,-.060+.9*lid.x*lid.x,blink);
+      float fall=mix(.188,-.022+.78*lid.x*lid.x,blink);
+      float rise=mix(-.174,-.022+.78*lid.x*lid.x,blink);
       float shut=max(lid.y-fall,rise-lid.y);
       // Bend the view through the cornea onto a flat iris.
-      vec3 axis=normalize(vec3(-.12+gaze.x*side,gaze.y+.01,1.));
+      vec3 axis=normalize(vec3(-.163+gaze.x*side,gaze.y+.028,1.));
       vec3 bent=refract(-w,q,.735);
       float depth=.76,t=(depth-dot(q,axis))/min(-.05,dot(bent,axis));
       vec3 hit=q+bent*max(0.,t)-axis*depth;
       vec3 ax=normalize(cross(vec3(0,1,0),axis)),ay=cross(axis,ax);
       vec2 i=vec2(dot(hit,ax),dot(hit,ay))/.655;
       float r=length(i),a=atan(i.y,i.x);
-      vec2 o=vec2(i.x/mix(.27,.56,pupil),i.y/mix(.52,.66,pupil));
-      float slit=length(vec2(o.x*(1.+.20*(1.-pupil)*o.y*o.y),o.y));
+      vec2 o=vec2(i.x/mix(.114,.66,pupil),i.y/mix(.435,.690,pupil));
+      float slit=length(vec2(o.x*(1.+.78*(1.-pupil)*o.y*o.y),o.y));
       float fibre=ring(a,90.,r*2.5)*.55+ring(a,41.,r*4.+9.)*.45,cloud=ring(a,9.,r*3.+30.);
-      vec3 olive=vec3(.40,.395,.26),gold=vec3(.545,.455,.285),amber=vec3(.585,.415,.26);
+      vec3 olive=vec3(.344,.383,.193),gold=vec3(.521,.455,.302),amber=vec3(.594,.414,.253);
       vec3 iris=mix(olive,gold,smoothstep(.25,.62,r+.10*cloud));
       iris=mix(iris,amber,smoothstep(.55,.98,r+.12*cloud));
-      iris*=.84+.30*fibre;
+      iris*=.69+.42*fibre+.18*cloud+.095*(ring(a,183.,r*6.)-.5);
+      iris+=vec3(.054,.046,.016)*(1.-smoothstep(.0,.12,abs(r-.60+.09*cloud)));
       iris*=1.-.62*smoothstep(.84,1.0,r);
       vec3 c=pow(iris,vec3(2.2));
       // Light entering from above gathers in the lower iris.
       vec2 key=mix(vec2(-.5,.75),vec2(.75,.5),light)*vec2(side,1.);
-      c*=.72+.62*smoothstep(.75,-.95,dot(i,key));
+      c*=.54+.99*(1.-smoothstep(-.95,.75,dot(i,key)));
       float soft=fwidth(slit)+.03;
-      c=mix(vec3(.0035,.004,.005),c,smoothstep(1.-soft,1.+soft,slit));
-      vec3 white=pow(mix(vec3(.60,.52,.51),vec3(.74,.70,.73),smoothstep(-.3,-.70,q.x)),vec3(2.2));
+      c=mix(vec3(.0009,.0012,.0018),c,smoothstep(1.-soft,1.+soft,slit));
+      vec3 white=pow(mix(vec3(.60,.52,.51),vec3(.74,.70,.73),(1.-smoothstep(-.70,-.3,q.x))),vec3(2.2));
       float limb=smoothstep(.97,1.07,r);
       c=mix(c,mix(vec3(.020,.013,.011),white,smoothstep(1.06,1.20,r)),limb);
       // The brow and lids shade the ball.
-      float brow=smoothstep(.150,-.03,lid.y)*smoothstep(.185,.10,length(lid*vec2(.95,1.1)));
-      c*=mix(.20,1.,brow)*mix(1.45,.62,light);
+      float brow=(1.-smoothstep(fall-.157,fall+.005,lid.y))*(1.-smoothstep(.097,.178,length(lid*vec2(.95,1.1))));
+      c*=mix(.18,1.,brow)*mix(1.29,.62,light);
       // A tall window, its glazing bar and the dim room around it.
       vec3 m=reflect(-v,n);
-      vec2 p=m.xy/max(.12,m.z)-mix(vec2(-.52,.86),vec2(.80,.62),light);
+      vec2 p=m.xy/max(.12,m.z)-mix(vec2(-.53,.76),vec2(.80,.62),light);
       p.y+=p.x*.15;
-      vec2 b=abs(p)-vec2(.27,.34);
-      float pane=smoothstep(.05,-.03,max(b.x,b.y))*(1.-.55*smoothstep(.035,.012,abs(p.x-.02)))*step(.0,m.z);
+      vec2 b=abs(p)-vec2(.357,.327);
+      float pane=(1.-smoothstep(-.035,.075,max(b.x,b.y)))*(.73+.27*smoothstep(.01,.045,abs(p.x-.12)))*step(.0,m.z);
       vec3 sky=mix(vec3(.70,.84,1.05),vec3(1.05,.80,.52),light)*mix(1.,.62,light);
       float f=.03+.5*pow(1.-max(0.,dot(n,v)),4.);
-      c+=sky*(pane*.92*(.72+.4*smoothstep(-.4,.4,p.y))*brow+f*.35*smoothstep(-.3,.8,m.y));
+      float horizon=smoothstep(.005,.24,m.y+.08*m.x);
+      float glint=exp(-dot(p+vec2(.222,-.18),p+vec2(.222,-.18))*61.)*step(.0,m.z);
+      c+=sky*((pane*(.51+.46*smoothstep(-.38,.32,p.y))+glint*2.2)*(.337+.62*brow)
+        +f*(.28+.51*horizon)*horizon+.016*horizon*max(0.,m.z));
       // Wet line where the lower lid meets the ball.
-      c+=sky*.10*smoothstep(.02,.0,abs(length(vec2(lid.x/1.09,lid.y))-.133))*smoothstep(-.02,-.08,lid.y);
-      if(shut>-.004){
+      c+=sky*.155*(1.-smoothstep(.0,.008,abs(length(vec2(lid.x/1.13,lid.y-.115*lid.x))-.126)))*(1.-smoothstep(-.092,-.04,lid.y));
+      if(shut>-.004&&blink>.0){
         float hair=noise(vec2(lid.x*620.,lid.y*90.+lid.x*60.));
         vec3 skin=pow(vec3(.60,.56,.54)*(.80+.34*hair),vec3(2.2))*(.75+.75*max(0.,dot(n,normalize(vec3(mix(-.62,.78,light),.66,.62)))))*mix(1.,.45,light);
         skin=mix(vec3(.030,.021,.020),skin,smoothstep(.0,.020,shut));
@@ -240,20 +297,44 @@ function renderer(canvas,model){
       }
       frag=vec4(film(c),1.);
     }`);
+  // Soft contact on the same plane that clips the paws. The long penumbra
+  // follows the softbox, while the small shadows turn with each foot.
   const floorProgram=make(`
-    out vec2 G,S;${common}
+    out vec2 ground;
+    out vec3 clip; ${common}
     void main(){
-      G=vec2(gl_VertexID%2,gl_VertexID/2)*2.-1.;
-      vec3 s;gl_Position=project(vec3(G.x*3.1+.15,-3.33,G.y*3.1-.55),s);S=gl_Position.xy;
+      ground=(vec2(gl_VertexID%2,gl_VertexID/2)*2.-1.)*6.;
+      vec3 s;gl_Position=project(vec3(ground.x,-3.498,ground.y),s);clip=gl_Position.xyw;
     }`,`
-    in vec2 G,S;uniform float light,strength;out vec4 frag;
+    in vec2 ground;
+    in vec3 clip;
+    uniform mat3 turn;
+    uniform float light,strength,flick;
+    out vec4 frag;
+    float oval(vec2 p,vec2 radius){p/=radius;return exp(-dot(p,p));}
+    float tube(vec2 p,vec2 a,vec2 b){
+      vec2 u=b-a,q=p-a;
+      return length(q-u*clamp(dot(q,u)/dot(u,u),0.,1.));
+    }
     void main(){
-      vec2 p=G*3.1;
-      float body=exp(-pow(length(p/vec2(1.62,1.68)),4.)*.9),tail=exp(-pow(length((p-vec2(1.35,.05))/vec2(.62,1.25)),4.)*.9);
-      float paws=exp(-pow(length((p-vec2(-.15,1.22))/vec2(.86,.52)),4.)*.9),wide=exp(-dot(p,p)*.42);
-      float a=strength*(max(body,max(tail,paws))*.30+wide*.18)*smoothstep(1.,.55,length(G));
-      a*=smoothstep(1.,.84,-S.y)*smoothstep(1.,.86,abs(S.x));
-      frag=vec4(vec3(.10,.085,.075)*a*(1.-light),a);
+      vec2 p=ground;
+      vec2 dir=(vec3(mix(.86,-.92,light),0.,-.54)*turn).xz;
+      vec2 q=p+vec2(0.,.64),h=vec2(abs(p.x),p.y);
+      float penumbra=.14*oval(q-dir*1.22,vec2(2.45,1.93))+.17*oval(q-dir*.53,vec2(1.66,1.38));
+      float seat=.43*oval(q+vec2(0.,.29),vec2(1.07,.94))+.31*oval(h-vec2(.8,-.72),vec2(.51,.88));
+      vec2 paw=h-vec2(.418,.645+.085*step(p.x,0.));
+      vec2 rear=h-vec2(1.04,-.045);
+      float feet=.55*oval(paw,vec2(.226,.331))+.23*oval(paw,vec2(.385,.54))
+                +.48*oval(rear,vec2(.192,.36))+.18*oval(rear,vec2(.32,.53));
+      float tail=min(min(tube(p,vec2(.2,-1.95),vec2(.85,-1.98)),tube(p,vec2(.85,-1.98),vec2(1.38,-1.62))),
+                     min(tube(p,vec2(1.38,-1.62),vec2(1.61,-1.1)),tube(p,vec2(1.61,-1.1),vec2(1.65,.12))));
+      tail=min(tail,min(tube(p,vec2(1.65,.12),vec2(1.43,.58)),tube(p,vec2(1.43,.58),vec2(1.11,.81))));
+      float lift=flick*smoothstep(-.45,.82,p.y);
+      float trail=(.48-.38*lift)*exp(-tail*tail/(.042+.12*lift))+.14*exp(-tail*tail/.16);
+      float a=1.-(1.-penumbra)*(1.-seat)*(1.-feet)*(1.-trail);
+      vec2 edge=abs(clip.xy/clip.z);
+      a*=strength*(1.-smoothstep(4.2,5.95,length(p)))*(1.-smoothstep(.80,1.,edge.x))*(1.-smoothstep(.938,1.,edge.y));
+      frag=vec4(mix(vec3(.066,.052,.061),vec3(.008),light)*a,a);
     }`);
 
   const buffer=(target,data)=>{const b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,data,gl.STATIC_DRAW);return b};
@@ -271,7 +352,7 @@ function renderer(canvas,model){
   const wire=vao(()=>{gl.bindBuffer(ARRAY_BUFFER,bodyData);bodyLayout();buffer(ELEMENT_ARRAY_BUFFER,model.body.lines)});
   const hair=vao(()=>{buffer(ARRAY_BUFFER,model.hair.data);
     layout(HAIR,[[4,SHORT,0],[4,BYTE,8],[4,BYTE,12],[4,UNSIGNED_BYTE,16],[4,BYTE,20],[4,BYTE,24],[1,BYTE,28]],1)});
-  const solids=[...model.eyes,model.whiskers].map((m,i)=>({kind:m.kind,side:i?1:-1,size:m.I.length,
+  const solids=[...model.eyes,model.curves].map((m,i)=>({kind:m.kind,side:i?1:-1,size:m.I.length,
     vao:vao(()=>{buffer(ARRAY_BUFFER,m.V);layout(36,[[3,FLOAT,0],[3,FLOAT,12],[3,FLOAT,24]]);buffer(ELEMENT_ARRAY_BUFFER,m.I)})}));
   const empty=gl.createVertexArray();
   gl.enable(gl.DEPTH_TEST);
@@ -285,13 +366,25 @@ function renderer(canvas,model){
     const {width:w,height:h}=canvas;
     gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     // Fit the seated cat or his face; zooming in drifts towards the eyes.
-    const full=min(w/4.3,h/5.2),near=min(w/2.35,h/2.62),size=full*pow(near/full,face)*zoom;
     const aim=max(face,smooth(1.05,2.1,zoom)),turn=rotation(yaw,pitch,roll),head=rotation(...look);
+    // Perspective brings the tail, toes and ears nearer during an orbit.
+    // Only back off when their projected bounds approach the frame.
+    let halfW=1.9,halfH=2.86;
+    if(face<1){
+      const p=model.body.pos;
+      for(let i=0;i<p.length;i+=3*67){
+        const x=p[i]-.15,y=p[i+1]+1.285,z=p[i+2]+.46;
+        const d=1-.072*(x*turn[2]+y*turn[5]+z*turn[8]);
+        halfW=max(halfW,abs(x*turn[0]+y*turn[3]+z*turn[6])/d+.173);
+        halfH=max(halfH,abs(x*turn[1]+y*turn[4]+z*turn[7])/d+.169);
+      }
+    }
+    const full=min(w/(2*halfW),h/(2*halfH)),near=min(w/2.39,h/2.68),size=full*pow(near/full,face)*zoom;
     const use=({program,loc})=>{
       gl.useProgram(program);
       gl.uniformMatrix3fv(loc.turn,false,turn);gl.uniformMatrix3fv(loc.head,false,head);
       gl.uniform2f(loc.scale,2*size/w,2*size/h);
-      gl.uniform3f(loc.centre,.12*(1-aim)*cos(yaw),mix(-1.20,-.0,aim),mix(-.45,-.05,aim));
+      gl.uniform3f(loc.centre,.15*(1-aim),mix(-1.285,.064,aim),mix(-.46,-.05,aim));
       for(const [k,v] of Object.entries({twitch,breath,flick,light,blink,pupil,fat:sqrt(1/detail),pixel:1/size}))if(loc[k])gl.uniform1f(loc[k],v);
       if(loc.gaze)gl.uniform2fv(loc.gaze,gaze);
       if(loc.mode)gl.uniform1i(loc.mode,mode);
@@ -299,7 +392,7 @@ function renderer(canvas,model){
     };
     const below=smooth(-.10,.10,pitch+.03);
     if(below>0){
-      const loc=use(floorProgram);gl.uniform1f(loc.strength,below*(light?1.5:1));
+      const loc=use(floorProgram);gl.uniform1f(loc.strength,below*(light?1.08:1));
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
       gl.bindVertexArray(empty);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       gl.depthMask(true);gl.disable(gl.BLEND);
@@ -313,6 +406,7 @@ function renderer(canvas,model){
     }
     loc=use(eyeProgram);
     for(const o of solids){
+      if(o.kind===4)continue;
       gl.uniform1f(loc.side,o.side);gl.uniform1i(loc.kind,o.kind);
       gl.bindVertexArray(o.vao);gl.drawElements(gl.TRIANGLES,o.size,gl.UNSIGNED_INT,0);
     }
@@ -320,6 +414,12 @@ function renderer(canvas,model){
       use(hairProgram);gl.bindVertexArray(hair);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,5,Math.floor(model.hair.count*detail));
     }
+    // Filter the subpixel whiskers over the opaque coat, respecting depth.
+    const whiskers=solids[2];
+    loc=use(eyeProgram);gl.uniform1i(loc.kind,4);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+    gl.bindVertexArray(whiskers.vao);gl.drawElements(gl.TRIANGLES,whiskers.size,gl.UNSIGNED_INT,0);
+    gl.depthMask(true);gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
   };
 }
