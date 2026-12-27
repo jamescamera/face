@@ -5,6 +5,7 @@
 const fs=require('fs'),path=require('path'),os=require('os');
 const {Worker,isMainThread,parentPort,workerData}=require('worker_threads');
 const {abs,min,max,hypot,sqrt,exp,sin,cos,PI,floor,atan2,round}=Math;
+const mobileHead=process.argv.includes('--head');
 const draft=process.argv.includes('--draft');
 const clamp=(t,a=0,b=1)=>t<a?a:t>b?b:t;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -165,6 +166,7 @@ function bodyDist(x,y,z){
   return cut(d,y-floorY,.044);
 }
 function dist(x,y,z){
+  if(mobileHead)return headDist(x,y,z);
   let d=1e9;
   if(y>-1.6)d=headDist(x,y,z);
   if(y<.6){const b=bodyDist(x,y,z);d=y>-1.6?join(d,b,.138):b}
@@ -176,7 +178,7 @@ function grad(x,y,z,e=.004){
 
 // Surface nets over a tensor grid that is dense around the face, nose and paws.
 function axis(lo,hi,step){const a=[lo];while(a[a.length-1]<hi)a.push(a[a.length-1]+step(a[a.length-1]));return a}
-const q=draft?1.5:1;
+const q=mobileHead?1.73:draft?1.5:1;
 const X=axis(-2.05,2.1,x=>q*(abs(x)<.17?.0115:abs(x)<.56?.017:abs(x)<1.04?.0185:.045));
 const Y=axis(-3.42,1.24,y=>q*(y<-3.0?.028:y<-1.05?.045:y<-.68?.026:y<-.31?.0115:y<.22?.015:.019));
 const Z=axis(-2.35,1.16,z=>q*(z<-.45?.05:z<-.32?.030:z<.25?.021:z<.6?.024:.0145));
@@ -469,7 +471,7 @@ const out=Buffer.alloc(N*stride);
 for(const [from,b] of await run('paint',batches))out.set(new Uint8Array(b),from*stride);
 pool.forEach(w=>w.terminate());
 const head=new Uint32Array([0x48534f59,N,I.length,lines.length]);
-const file=path.join(__dirname,'../yoshi/yoshi.bin');
+const file=path.join(__dirname,mobileHead?'../yoshi/head.bin':'../yoshi/yoshi.bin');
 fs.writeFileSync(file,Buffer.concat([Buffer.from(head.buffer),out,Buffer.from(new Uint32Array(I).buffer),Buffer.from(new Uint32Array(lines).buffer)]));
 console.log(N,'vertices',I.length/3,'triangles',lines.length/2,'lines',(fs.statSync(file).size/1e6).toFixed(2)+' MB');
 })();

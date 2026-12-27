@@ -12,6 +12,16 @@ He is sculpted as a signed distance field in [build_yoshi.cjs](./tools/build_yos
 
 Without WebGL 2, the viewer uses 16 rendered angles with drag, zoom and download controls. Serve the repository root and visit `/yoshi/` to run it locally. After changing the sculpt, run `node tools/build_yoshi.cjs` (add `--draft` for a quick look), then `node tools/check_yoshi.cjs turn` to rebuild the 16 angles and `node tools/check_yoshi.cjs` to test the page. The check needs Playwright.
 
+### [Roam with Yoshi](./yoshi/roam.html)
+
+Open **Roam** on the portrait. Tap the floor to walk, tap Yoshi to pet him, drag to orbit and pinch or scroll to zoom. **Walk** gives him a longer route. Toss an elastic with **Hairband**, offer salmon with **Treat**, or try **Bubbles**, **Groom** and **Nap**. Tap to wake him. Arrow keys move, Space pauses and Home resets when the canvas has focus. Reduced motion starts paused. Animation runs in the browser. The portrait’s downloadable GLB remains seated.
+
+[Roam](./yoshi/roam.js) pairs Yoshi’s sculpted head with a flexible torso, four jointed legs and a curling tail. [Stride](./yoshi/stride.js) blends nine motion tracks and keeps paw contacts in world space. [Coat](./yoshi/coat.js) draws the mesh, fur, eyes and whiskers into a depth buffer with an adaptive resolution so the scene also runs without WebGL.
+
+Motion source [Vuena’s animal_cat.glb](https://github.com/Vuena/free-low-poly-animals-cc0/blob/5193189ee05866edf554a73e01536f533e65d24b/GLB/animal_cat.glb) ([CC0](https://github.com/Vuena/free-low-poly-animals-cc0/blob/5193189ee05866edf554a73e01536f533e65d24b/LICENSE.txt)). The build samples joint transforms at 30 Hz from idle, idle_alt, walk, run, jump, eat, sit, sleep and attack. Turning, paw placement, play, grooming and pose transitions are procedural. No external model or network service is needed at runtime.
+
+Rebuild from the repository root with `node tools/build_yoshi.cjs --head` and `python tools/cat_tracks.py path/to/animal_cat.glb` (NumPy and SciPy). Run `node tools/check_roam.cjs` for gait and activity checks.
+
 ## View
 
 The viewer opens the animated **GNM Head**. Use [#scan](./#scan) for the original sculpt or [#gnm](./#gnm) to return to the fitted model.
